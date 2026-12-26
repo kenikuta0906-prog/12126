@@ -373,6 +373,7 @@ interface SurveyPlanMapProps {
     seq: number;
     mode: 'fit_visible' | 'point' | 'station';
     pointId?: string;
+    skipSelect?: boolean;
   } | null;
   isExpanded?: boolean;
   showLayerTools?: boolean;
@@ -1340,7 +1341,9 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
       if (pt) {
         setCenter({cx: pt.y, cy: pt.x});
         setPixelsPerMeter((p) => Math.max(12, p));
-        setSelectedPtId(pt.id);
+        if (!focusRequest.skipSelect) {
+          setSelectedPtId(pt.id);
+        }
         return;
       }
     }
@@ -2701,12 +2704,26 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
   const f1Ha =
     telemetry.face === 1 ? telemetry.haRad : normalizeRad(telemetry.haRad - Math.PI);
   const liveAz = normalizeRad(f1Ha + station.backsightZeroOffsetRad);
-  const rayDist = Math.max(8, telemetry.hd || 25);
-  const rayEndWorld = {
-    x: station.stationX + rayDist * Math.cos(liveAz),
-    y: station.stationY + rayDist * Math.sin(liveAz),
-  };
-  const rayEndScreen = worldToScreen(rayEndWorld.x, rayEndWorld.y);
+  const lastObsScreen = useMemo(() => {
+    const obsName = lastObservedName || observations[0]?.targetName;
+    if (!obsName) return null;
+    for (let i = points.length - 1; i >= 0; i -= 1) {
+      const p = points[i];
+      if (p.name === obsName && p.name !== station.stationName) {
+        if (Math.hypot(p.x - station.stationX, p.y - station.stationY) < 0.001) return null;
+        return worldToScreen(p.x, p.y);
+      }
+    }
+    return null;
+  }, [
+    lastObservedName,
+    observations,
+    points,
+    station.stationName,
+    station.stationX,
+    station.stationY,
+    worldToScreen,
+  ]);
   const prismScreen = worldToScreen(simPrism.x, simPrism.y);
   const stakeTargetPt = stakeoutTargetId ? pointMap.get(stakeoutTargetId) ?? null : null;
   const stakeTargetScreen = stakeTargetPt
@@ -7220,12 +7237,12 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
           {/* Memoized GIS Vector Layers & PMTiles MVT Vectors */}
           {memoGisVectorsLayer}
 
-          {!planeTableOnly && !gisKnownPointMode && !hideStation && !hideSightAndPrismVectors && (
+          {!planeTableOnly && !gisKnownPointMode && !hideStation && !hideSightAndPrismVectors && lastObsScreen && (
             <line
               x1={stationScreen.sx}
               y1={stationScreen.sy}
-              x2={rayEndScreen.sx}
-              y2={rayEndScreen.sy}
+              x2={lastObsScreen.sx}
+              y2={lastObsScreen.sy}
               stroke={telemetry.laserPointer ? '#DC2626' : '#D97706'}
               strokeWidth={telemetry.prismLocked ? '2.8' : '2.0'}
               strokeDasharray={telemetry.prismLocked ? undefined : '5 3'}
@@ -7805,7 +7822,7 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
 
         {/* Smartphone GPS Live Readout & Quick Actions Bar */}
         {gpsEnabled && (
-          <div className="absolute left-2 right-22 z-20 flex flex-col gap-1 pointer-events-none bottom-7">
+          <div className="absolute left-12 right-2 z-20 flex flex-col gap-1 pointer-events-none bottom-7">
             {gpsLocating && !gpsState && !gpsError && (
               <div className="pointer-events-auto self-start rounded-xl bg-sky-700/95 text-white px-3 py-1.5 shadow-lg text-[11px] font-bold flex flex-wrap items-center gap-2">
                 <Navigation className="w-3.5 h-3.5 animate-pulse" />
@@ -7972,17 +7989,54 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
           </div>
         )}
 
-        {/* Persistent Bottom-Right Icon-Only Orientation Switcher, Zoom In/Out & Current Location Controls */}
+        {/* Persistent Bottom-Left Icon-Only Orientation Switcher, Zoom In/Out & Current Location Controls */}
         <div
-          className={`absolute right-2 z-20 flex flex-col items-end gap-1 ${
+          className={`absolute left-2 z-20 flex flex-col items-start gap-1 ${
             !hideStakeoutRemainingLabel && stakeTargetPt && curPrismWorld ? 'bottom-15' : 'bottom-7'
           }`}
         >
-          <div className="relative flex items-center justify-end">
+          <div className="relative flex items-center justify-start">
+            <button
+              type="button"
+              onClick={() => setShowOrientMenu((v) => !v)}
+              aria-expanded={showOrientMenu}
+              aria-label="図面の回転・方位切替"
+              title="図面の回転・方位切替"
+              className={`w-8 h-8 flex items-center justify-center rounded-lg border shadow-md shrink-0 ${
+                orientMode !== 'north' || showOrientMenu
+                  ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
+                  : 'bg-white/95 border-amber-300 text-slate-900 hover:bg-[#FEF9C3]'
+              }`}
+            >
+              {orientMode === 'ts_up' ? (
+                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
+                  <path d="M10 2 L13.5 6.5 H11.3 V11 H8.7 V6.5 H6.5 Z" fill="#B45309" />
+                  <polygon points="10,12.5 5.5,18.5 14.5,18.5" fill="#FDE047" stroke="#78350F" strokeWidth="1.2" />
+                </svg>
+              ) : orientMode === 'mirror_up' ? (
+                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
+                  <path d="M10 2 L13.5 6.5 H11.3 V10.5 H8.7 V6.5 H6.5 Z" fill="#0369A1" />
+                  <circle cx="10" cy="15" r="3.4" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.2" />
+                  <circle cx="10" cy="15" r="1.2" fill="#0F172A" />
+                </svg>
+              ) : orientMode === 'compass' ? (
+                <Compass className="w-4 h-4 shrink-0" />
+              ) : (
+                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
+                  <g transform={mapRotationDeg !== 0 ? `rotate(${mapRotationDeg} 10 10)` : undefined}>
+                    <polygon points="10,2 14,10 10,8 6,10" fill="#DC2626" />
+                    <text x="10" y="18" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="currentColor">
+                      N
+                    </text>
+                  </g>
+                </svg>
+              )}
+            </button>
+
             {showOrientMenu && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
-                className="mr-1.5 px-1 py-1 rounded-xl bg-white/95 border border-amber-300 shadow-xl flex items-center gap-1"
+                className="ml-1.5 px-1 py-1 rounded-xl bg-white/95 border border-amber-300 shadow-xl flex items-center gap-1"
               >
                 {/* 北上 */}
                 <button
@@ -8061,43 +8115,6 @@ export const SurveyPlanMap: React.FC<SurveyPlanMapProps> = ({
                 </button>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={() => setShowOrientMenu((v) => !v)}
-              aria-expanded={showOrientMenu}
-              aria-label="図面の回転・方位切替"
-              title="図面の回転・方位切替"
-              className={`w-8 h-8 flex items-center justify-center rounded-lg border shadow-md shrink-0 ${
-                orientMode !== 'north' || showOrientMenu
-                  ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
-                  : 'bg-white/95 border-amber-300 text-slate-900 hover:bg-[#FEF9C3]'
-              }`}
-            >
-              {orientMode === 'ts_up' ? (
-                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
-                  <path d="M10 2 L13.5 6.5 H11.3 V11 H8.7 V6.5 H6.5 Z" fill="#B45309" />
-                  <polygon points="10,12.5 5.5,18.5 14.5,18.5" fill="#FDE047" stroke="#78350F" strokeWidth="1.2" />
-                </svg>
-              ) : orientMode === 'mirror_up' ? (
-                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
-                  <path d="M10 2 L13.5 6.5 H11.3 V10.5 H8.7 V6.5 H6.5 Z" fill="#0369A1" />
-                  <circle cx="10" cy="15" r="3.4" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.2" />
-                  <circle cx="10" cy="15" r="1.2" fill="#0F172A" />
-                </svg>
-              ) : orientMode === 'compass' ? (
-                <Compass className="w-4 h-4 shrink-0" />
-              ) : (
-                <svg viewBox="0 0 20 20" className="w-4 h-4" aria-hidden="true">
-                  <g transform={mapRotationDeg !== 0 ? `rotate(${mapRotationDeg} 10 10)` : undefined}>
-                    <polygon points="10,2 14,10 10,8 6,10" fill="#DC2626" />
-                    <text x="10" y="18" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="currentColor">
-                      N
-                    </text>
-                  </g>
-                </svg>
-              )}
-            </button>
           </div>
           <button
             type="button"

@@ -665,7 +665,9 @@ export const StakeoutRadarView: React.FC<StakeoutRadarViewProps> = ({
                       ? '右へ ➡ (未測距)'
                       : '⬅ 左へ (未測距)'
                     : lrZero
-                    ? '✓ 左右OK'
+                    ? moveRightM >= 0
+                      ? '✓ 右へ ➡ (OK)'
+                      : '✓ ⬅ 左へ (OK)'
                     : moveRightM >= 0
                     ? '右へ ➡'
                     : '⬅ 左へ'}
@@ -690,7 +692,11 @@ export const StakeoutRadarView: React.FC<StakeoutRadarViewProps> = ({
                 }`}
               >
                 <div className="text-xs font-extrabold leading-none mb-1 opacity-95">
-                  {!hasDistanceMeas ? '前後 (未測距)' : udZero ? '✓ 前後OK' : upLabelFull}
+                  {!hasDistanceMeas
+                    ? '前後 (未測距)'
+                    : udZero
+                    ? `✓ ${upLabelFull} (OK)`
+                    : upLabelFull}
                 </div>
                 <div className="font-mono text-2xl font-black tabular-nums leading-tight">
                   {hasDistanceMeas ? `${fmtDist(Math.abs(moveUpM))} m` : '---'}
@@ -719,7 +725,9 @@ export const StakeoutRadarView: React.FC<StakeoutRadarViewProps> = ({
                     ? '右へ ➡ (未測距)'
                     : '⬅ 左へ (未測距)'
                   : lrZero
-                  ? '✓ 左右OK'
+                  ? moveRightM >= 0
+                    ? '✓ 右へ ➡'
+                    : '✓ ⬅ 左へ'
                   : moveRightM >= 0
                   ? '右へ ➡'
                   : '⬅ 左へ'}
@@ -744,7 +752,11 @@ export const StakeoutRadarView: React.FC<StakeoutRadarViewProps> = ({
               }`}
             >
               <div className="text-[11px] font-extrabold leading-none mb-0.5 opacity-95 whitespace-nowrap">
-                {!hasDistanceMeas ? '前後 未測距' : udZero ? '✓ 前後OK' : upLabelShort}
+                {!hasDistanceMeas
+                  ? '前後 未測距'
+                  : udZero
+                  ? `✓ ${upLabelShort}`
+                  : upLabelShort}
               </div>
               <div className="font-mono text-[19px] font-black tabular-nums leading-tight">
                 {hasDistanceMeas ? `${fmtDist(Math.abs(moveUpM))} m` : '---'}

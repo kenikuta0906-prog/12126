@@ -3,10 +3,14 @@ import {
   AlertCircle,
   Bluetooth,
   BluetoothSearching,
+  Check,
   Loader2,
+  Pencil,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldAlert,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -14,6 +18,31 @@ import {
   AndroidBluetoothStatus,
   TrimbleS5Driver,
 } from '../services/trimbleS5Driver';
+
+const BT_ALIAS_STORAGE_KEY = 's5_bt_device_aliases_v1';
+const BT_HIDDEN_STORAGE_KEY = 's5_bt_hidden_devices_v1';
+
+function loadBtAliases(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(BT_ALIAS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadBtHidden(): string[] {
+  try {
+    const raw = localStorage.getItem(BT_HIDDEN_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface AndroidBtConnectOptions {
   viaFtConnect?: boolean;
@@ -48,6 +77,29 @@ export const AndroidBtModal: React.FC<AndroidBtModalProps> = ({
   const [ftConnectInstalled, setFtConnectInstalled] = useState(false);
   const [useFtConnect, setUseFtConnect] = useState(false);
   const [ftDeviceType, setFtDeviceType] = useState<number>(2); // 0=FOCUS 35, 1=FOCUS 50, 2=S5/S9
+  const [aliases, setAliases] = useState<Record<string, string>>(loadBtAliases);
+  const [hiddenMacs, setHiddenMacs] = useState<string[]>(loadBtHidden);
+  const [editingMac, setEditingMac] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const [confirmDeleteMac, setConfirmDeleteMac] = useState<string | null>(null);
+
+  const saveAliases = (next: Record<string, string>) => {
+    setAliases(next);
+    try {
+      localStorage.setItem(BT_ALIAS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveHiddenMacs = (next: string[]) => {
+    setHiddenMacs(next);
+    try {
+      localStorage.setItem(BT_HIDDEN_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
 
   const refreshStatus = useCallback(() => {
     const bridge = TrimbleS5Driver.getAndroidBridge();
@@ -63,6 +115,10 @@ export const AndroidBtModal: React.FC<AndroidBtModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     refreshStatus();
+    setAliases(loadBtAliases());
+    setHiddenMacs(loadBtHidden());
+    setEditingMac(null);
+    setConfirmDeleteMac(null);
     const installed = TrimbleS5Driver.isFtConnectAvailable();
     setFtConnectInstalled(installed);
     if (installed) {
@@ -129,16 +185,55 @@ export const AndroidBtModal: React.FC<AndroidBtModalProps> = ({
     setIsScanning(false);
   };
 
+  const handleCommitRename = (address: string) => {
+    const key = address.toUpperCase();
+    const trimmed = editingName.trim();
+    const next = {...aliases};
+    if (trimmed) {
+      next[key] = trimmed;
+    } else {
+      delete next[key];
+    }
+    saveAliases(next);
+    setEditingMac(null);
+    setEditingName('');
+  };
+
+  const handleConfirmDelete = (dev: AndroidBluetoothDevice) => {
+    const key = dev.address.toUpperCase();
+    if (dev.bonded && bridge?.unpairBluetoothDevice) {
+      try {
+        bridge.unpairBluetoothDevice(dev.address);
+      } catch {
+        // ignore unpair failure; still hide locally
+      }
+    }
+    setScanned((prev) => prev.filter((d) => d.address.toUpperCase() !== key));
+    if (!hiddenMacs.includes(key)) {
+      saveHiddenMacs([...hiddenMacs, key]);
+    }
+    setConfirmDeleteMac(null);
+    window.setTimeout(() => refreshStatus(), 300);
+  };
+
+  const handleRestoreHidden = () => {
+    saveHiddenMacs([]);
+    refreshStatus();
+  };
+
   // Merge paired + newly discovered devices without duplicates, prioritizing active S5 ConnectBlue SPP (00:12:F3)
-  const allDevices: AndroidBluetoothDevice[] = [...status.devices];
+  const hiddenSet = new Set(hiddenMacs.map((m) => m.toUpperCase()));
+  const rawDevices: AndroidBluetoothDevice[] = [...status.devices];
   for (const s of scanned) {
-    if (!allDevices.some((d) => d.address === s.address)) {
-      allDevices.push(s);
+    if (!rawDevices.some((d) => d.address === s.address)) {
+      rawDevices.push(s);
     }
   }
+  const hiddenCount = rawDevices.filter((d) => hiddenSet.has(d.address.toUpperCase())).length;
+  const allDevices = rawDevices.filter((d) => !hiddenSet.has(d.address.toUpperCase()));
   const devicePriority = (d: AndroidBluetoothDevice): number => {
     const mac = d.address.toUpperCase();
-    const nm = d.name.toUpperCase();
+    const nm = (aliases[mac] || d.name).toUpperCase();
     if (mac.startsWith('00:12:F3')) return 0; // Active ConnectBlue / S5 SPP port
     if (/^\d{6,}$/.test(nm.trim()) && d.deviceType !== 'BLE') return 1;
     if (nm.includes('PARANI') || nm.includes('S50')) return 2;
@@ -146,7 +241,13 @@ export const AndroidBtModal: React.FC<AndroidBtModalProps> = ({
     if (nm.includes('TRIMBLE')) return 3;
     return 5;
   };
-  allDevices.sort((a, b) => devicePriority(a) - devicePriority(b) || a.name.localeCompare(b.name));
+  allDevices.sort(
+    (a, b) =>
+      devicePriority(a) - devicePriority(b) ||
+      (aliases[a.address.toUpperCase()] || a.name).localeCompare(
+        aliases[b.address.toUpperCase()] || b.name
+      )
+  );
 
   return (
     <div
@@ -366,76 +467,193 @@ export const AndroidBtModal: React.FC<AndroidBtModalProps> = ({
                   const isBusy = connectingAddress === dev.address;
                   const isDisabled = connectingAddress !== null;
                   const upperMac = dev.address.toUpperCase();
+                  const aliasName = aliases[upperMac];
+                  const displayName = aliasName || dev.name;
                   const isRecommendedSpp = upperMac.startsWith('00:12:F3');
                   const isSilentSecondary = upperMac.startsWith('00:01:95');
+                  const isEditing = editingMac === upperMac;
+                  const isConfirmingDelete = confirmDeleteMac === upperMac;
                   return (
-                    <button
+                    <div
                       key={dev.address}
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() =>
-                        onSelectDevice(
-                          dev,
-                          useFtConnect && ftConnectInstalled
-                            ? {viaFtConnect: true, deviceType: ftDeviceType}
-                            : {viaFtConnect: false}
-                        )
-                      }
-                      className={`w-full min-h-[54px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                      className={`rounded-xl border transition-colors overflow-hidden ${
                         isBusy
                           ? 'bg-[#FEF9C3] border-[#CA8A04] ring-1 ring-[#CA8A04]'
                           : isRecommendedSpp
-                          ? 'bg-emerald-50/50 hover:bg-emerald-50 border-emerald-400 hover:border-emerald-600 disabled:opacity-60'
-                          : 'bg-white hover:bg-amber-50/60 border-slate-200 hover:border-[#CA8A04] disabled:opacity-60'
+                          ? 'bg-emerald-50/50 border-emerald-400'
+                          : 'bg-white border-slate-200'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate flex flex-wrap items-center gap-1.5">
-                          <span>{dev.name}</span>
-                          {isRecommendedSpp && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-bold">
-                              推奨SPP (S5本体)
-                            </span>
-                          )}
-                          {isSilentSecondary && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">
-                              副ポート (無応答注意)
-                            </span>
-                          )}
-                          {dev.bonded && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
-                              ペア済
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11.5px] font-mono font-semibold text-slate-700 flex items-center gap-2">
-                          <span>{dev.address}</span>
-                          {dev.rssi !== undefined && <span>{dev.rssi} dBm</span>}
-                        </div>
-                        {isSilentSecondary && (
-                          <div className="text-[10px] text-amber-800 mt-0.5">
-                            ※ 応答が無い場合はシリアル番号表記（例: 36610038 / 00:12:F3:...）側を選択してください
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                            dev.deviceType === 'BLE'
-                              ? 'bg-indigo-100 text-indigo-800'
-                              : dev.deviceType === 'DUAL'
-                              ? 'bg-amber-100 text-amber-900'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
+                      <div className="flex items-stretch">
+                        <button
+                          type="button"
+                          disabled={isDisabled || isEditing}
+                          onClick={() =>
+                            onSelectDevice(
+                              {...dev, name: displayName},
+                              useFtConnect && ftConnectInstalled
+                                ? {viaFtConnect: true, deviceType: ftDeviceType}
+                                : {viaFtConnect: false}
+                            )
+                          }
+                          className="flex-1 min-w-0 min-h-[54px] px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-amber-50/60 disabled:opacity-60 transition-colors"
                         >
-                          {dev.deviceType}
-                        </span>
-                        {isBusy && <Loader2 className="w-4 h-4 text-[#B45309] animate-spin" />}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate flex flex-wrap items-center gap-1.5">
+                              <span>{displayName}</span>
+                              {aliasName && (
+                                <span className="text-[10px] font-normal text-slate-500">
+                                  ({dev.name})
+                                </span>
+                              )}
+                              {isRecommendedSpp && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-bold">
+                                  推奨SPP (S5本体)
+                                </span>
+                              )}
+                              {isSilentSecondary && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">
+                                  副ポート (無応答注意)
+                                </span>
+                              )}
+                              {dev.bonded && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                                  ペア済
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11.5px] font-mono font-semibold text-slate-700 flex items-center gap-2">
+                              <span>{dev.address}</span>
+                              {dev.rssi !== undefined && <span>{dev.rssi} dBm</span>}
+                            </div>
+                            {isSilentSecondary && (
+                              <div className="text-[10px] text-amber-800 mt-0.5">
+                                ※ 応答が無い場合はシリアル番号表記（例: 36610038 / 00:12:F3:...）側を選択してください
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                dev.deviceType === 'BLE'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : dev.deviceType === 'DUAL'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {dev.deviceType}
+                            </span>
+                            {isBusy && <Loader2 className="w-4 h-4 text-[#B45309] animate-spin" />}
+                          </div>
+                        </button>
+                        <div className="flex flex-col border-l border-slate-200 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isDisabled}
+                            aria-label={`${displayName} の名前を変更`}
+                            title="名前を変更"
+                            onClick={() => {
+                              setConfirmDeleteMac(null);
+                              if (isEditing) {
+                                setEditingMac(null);
+                              } else {
+                                setEditingMac(upperMac);
+                                setEditingName(aliasName || dev.name);
+                              }
+                            }}
+                            className="flex-1 w-9 flex items-center justify-center text-slate-500 hover:text-sky-700 hover:bg-sky-50 border-b border-slate-200 disabled:opacity-40"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDisabled}
+                            aria-label={`${displayName} を削除`}
+                            title="削除"
+                            onClick={() => {
+                              setEditingMac(null);
+                              setConfirmDeleteMac(isConfirmingDelete ? null : upperMac);
+                            }}
+                            className="flex-1 w-9 flex items-center justify-center text-slate-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </button>
+
+                      {isEditing && (
+                        <div className="px-2.5 py-2 bg-sky-50 border-t border-sky-200 flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingName}
+                            onChange={(e) => setEditingName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleCommitRename(dev.address);
+                              if (e.key === 'Escape') setEditingMac(null);
+                            }}
+                            placeholder={dev.name}
+                            aria-label="機器の表示名"
+                            className="flex-1 min-w-0 h-8 px-2 rounded-lg bg-white border border-sky-300 text-xs font-bold text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleCommitRename(dev.address)}
+                            className="h-8 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-[11px] flex items-center gap-1 shrink-0"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>保存</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMac(null)}
+                            className="h-8 px-2 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-[11px] shrink-0"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      )}
+
+                      {isConfirmingDelete && (
+                        <div className="px-2.5 py-2 bg-red-50 border-t border-red-200 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-red-900 min-w-0 truncate">
+                            「{displayName}」を一覧から削除しますか？
+                            {dev.bonded ? '（ペア解除も試行）' : ''}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmDelete(dev)}
+                              className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-[11px]"
+                            >
+                              削除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteMac(null)}
+                              className="h-7 px-2 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-[11px]"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
+            )}
+
+            {(hiddenCount > 0 || hiddenMacs.length > 0) && (
+              <button
+                type="button"
+                onClick={handleRestoreHidden}
+                className="w-full py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 text-[11px] font-bold text-slate-600 flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>削除/非表示の機器を復元 ({hiddenMacs.length}件)</span>
+              </button>
             )}
           </div>
         </div>

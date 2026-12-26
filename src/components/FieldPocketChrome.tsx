@@ -743,6 +743,10 @@ function extractCompassHeading(
   const eastBack = -Math.cos(alpha) * Math.sin(gamma) - Math.sin(alpha) * Math.sin(beta) * Math.cos(gamma);
   const northBack = -Math.sin(alpha) * Math.sin(gamma) + Math.cos(alpha) * Math.sin(beta) * Math.cos(gamma);
 
+  // Up components (Z_world row of Rz(alpha)*Rx(beta)*Ry(gamma))
+  const upX = -Math.cos(beta) * Math.sin(gamma);
+  const upY = Math.sin(beta);
+
   // Account for screen orientation angle (portrait=0, landscape=90/270)
   const screenDeg =
     typeof window !== 'undefined' && typeof window.screen?.orientation?.angle === 'number'
@@ -753,10 +757,13 @@ function extractCompassHeading(
   const topInDevY = Math.cos(screenRad);
   const eastTop = eastX * topInDevX + eastY * topInDevY;
   const northTop = northX * topInDevX + northY * topInDevY;
+  const upTop = upX * topInDevX + upY * topInDevY;
 
-  // Smooth continuous sum of screen-top and back-camera vectors (never jumps at any pitch)
-  const east = eastTop + eastBack;
-  const north = northTop + northBack;
+  // When the screen top tilts below horizontal (upTop <= 0), back camera (-Z) points
+  // backward toward the operator and would cancel or flip the heading 180 deg.
+  const backWeight = upTop <= 0 ? 0 : Math.min(1, upTop);
+  const east = eastTop + eastBack * backWeight;
+  const north = northTop + northBack * backWeight;
   if (Math.hypot(east, north) < 1e-4) return null;
   return {
     heading: normalizeDeg((Math.atan2(east, north) * 180) / Math.PI),
@@ -846,8 +853,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
       return false;
     }
   });
-  const stepHaDeg = effectiveSpeeds.stepHaDeg;
-  const stepVaDeg = effectiveSpeeds.stepVaDeg;
+  const stepHaDeg = highSpeedEnabled
+    ? effectiveSpeeds.highStepHaDeg
+    : effectiveSpeeds.stepHaDeg;
+  const stepVaDeg = highSpeedEnabled
+    ? effectiveSpeeds.highStepVaDeg
+    : effectiveSpeeds.stepVaDeg;
   const [activeJogStage, setActiveJogStage] = useState<'fine' | 'standard' | 'high' | null>(null);
   const [activeWedgeKey, setActiveWedgeKey] = useState<string | null>(null);
   const activeWedgeKeyRef = useRef<string | null>(null);
@@ -857,10 +868,10 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
   const tapReleaseTimerRef = useRef<number | null>(null);
   const stepSlewBusyRef = useRef(false);
   const stepSlewTimerRef = useRef<number | null>(null);
-  const [stepSlewBusy, setStepSlewBusy] = useState(false);
-  const [ftCalibRunning, setFtCalibRunning] = useState(false);
-  const [ftCalibMsg, setFtCalibMsg] = useState<string | null>(null);
-  const ftCalibTimerRef = useRef<number | null>(null);
+  const stepQueueRef = useRef<Array<{dir: 'up' | 'down' | 'left' | 'right'; ha: number; va: number; count: number}>>([]);
+  const [stepPendingCounts, setStepPendingCounts] = useState<
+    Record<'up' | 'down' | 'left' | 'right', number>
+  >({up: 0, down: 0, left: 0, right: 0});
   const [justCaughtPrism, setJustCaughtPrism] = useState(false);
   const prevLockedRef = useRef<boolean>(
     Boolean(telemetry.prismLocked && telemetry.edmMode !== 'DR' && telemetry.trackingMode !== 'MANUAL')
@@ -874,7 +885,23 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
   const [compassPermState, setCompassPermState] = useState<
     'ready' | 'prompt' | 'granted' | 'denied'
   >('ready');
-  const [compassAimMode, setCompassAimMode] = useState<'toward_ts' | 'same_dir'>('toward_ts');
+  const [compassAimMode, setCompassAimMode] = useState<'toward_ts' | 'same_dir'>(() => {
+    try {
+      return localStorage.getItem('s5_compass_aim_mode_v1') === 'same_dir'
+        ? 'same_dir'
+        : 'toward_ts';
+    } catch {
+      return 'toward_ts';
+    }
+  });
+  const saveCompassAimMode = (next: 'toward_ts' | 'same_dir') => {
+    setCompassAimMode(next);
+    try {
+      localStorage.setItem('s5_compass_aim_mode_v1', next);
+    } catch {
+      // ignore
+    }
+  };
   const [compassOffsetDeg, setCompassOffsetDeg] = useState<number>(() => {
     try {
       const raw = localStorage.getItem('s5_compass_offset_deg_v1');
@@ -948,9 +975,20 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     const rawE = Math.sin(rad);
     const rawN = Math.cos(rad);
     const prev = smoothedCompassVecRef.current;
-    const alpha = 0.35;
-    const nextE = prev ? prev.e * (1 - alpha) + rawE * alpha : rawE;
-    const nextN = prev ? prev.n * (1 - alpha) + rawN * alpha : rawN;
+    let nextE = rawE;
+    let nextN = rawN;
+    if (prev) {
+      const prevMag = Math.hypot(prev.e, prev.n);
+      if (prevMag > 1e-4) {
+        const dot = (prev.e * rawE + prev.n * rawN) / prevMag;
+        const diffDeg = Math.acos(Math.max(-1, Math.min(1, dot))) * (180 / Math.PI);
+        if (diffDeg <= 35) {
+          const alpha = 0.55;
+          nextE = prev.e * (1 - alpha) + rawE * alpha;
+          nextN = prev.n * (1 - alpha) + rawN * alpha;
+        }
+      }
+    }
     smoothedCompassVecRef.current = {e: nextE, n: nextN};
     const smoothedDeg = normalizeDeg((Math.atan2(nextE, nextN) * 180) / Math.PI);
     compassHeadingRef.current = smoothedDeg;
@@ -1119,11 +1157,15 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     const {rawAzDeg} = computeCompassTarget(liveHeading);
     const nextOff = wrapSignedDeg(currentWorldAzDeg - rawAzDeg);
     saveCompassOffset(nextOff);
-    const msg = `現在のTS向き (${currentWorldAzDeg.toFixed(1)}°) で基準補正しました (補正 ${nextOff >= 0 ? '+' : ''}${nextOff.toFixed(1)}°)`;
+    const largeWarn =
+      Math.abs(nextOff) > 120
+        ? ' ※補正角が大きいです。ミラー側/TS側の設定とスマホ向きを確認してください'
+        : '';
+    const msg = `現在のTS向き (${currentWorldAzDeg.toFixed(1)}°) で基準補正しました (補正 ${nextOff >= 0 ? '+' : ''}${nextOff.toFixed(1)}°)${largeWarn}`;
     if (fromSettingsModal) {
       setCompassCfgMsg(msg);
     } else {
-      showCompassStatus(msg, 2600);
+      showCompassStatus(msg, Math.abs(nextOff) > 120 ? 4500 : 2600);
     }
   };
 
@@ -1142,6 +1184,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     searchAfter?: boolean;
   }) => {
     onUiClick?.();
+    clearStepQueue();
     endWedgeHold();
     setRemoteSubSheet(null);
 
@@ -1164,11 +1207,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     }
 
     const {haRad, vaRad} = computeCompassTarget(phoneDeg);
+    const modeLabel = compassAimMode === 'toward_ts' ? 'ミラー側' : 'TS側';
     setCompassSlewing(true);
     showCompassStatus(
       options?.searchAfter && telemetry.edmMode !== 'DR'
-        ? 'スマホ方向へ旋回中...'
-        : `スマホ方向 (${formatDMS(haRad)}) へ旋回中...`,
+        ? `スマホ方向(${modeLabel})へ旋回中...`
+        : `スマホ方向(${modeLabel} / ${formatDMS(haRad)}) へ旋回中...`,
       6000
     );
     try {
@@ -1182,9 +1226,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
           onSetTrackingMode('AUTOLOCK');
         }
         onSearchPrism();
-        showCompassStatus('スマホ方向へ旋回後、プリズムをサーチします', 2600);
+        showCompassStatus(`スマホ方向(${modeLabel})へ旋回後、プリズムをサーチします`, 2600);
       } else {
-        showCompassStatus(`スマホ方向 (HA ${formatDMS(haRad)}) へ旋回しました`, 2400);
+        showCompassStatus(`スマホ方向(${modeLabel} / HA ${formatDMS(haRad)}) へ旋回しました`, 2400);
       }
     } finally {
       setCompassSlewing(false);
@@ -1249,47 +1293,80 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
   const STEP_ANGLE_PRESETS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 45, 90] as const;
   const fmtStepDeg = (v: number) =>
     Number.isInteger(v) ? String(v) : Number(v.toFixed(2)).toString();
+  const syncStepPendingCounts = () => {
+    const counts: Record<'up' | 'down' | 'left' | 'right', number> = {
+      up: 0,
+      down: 0,
+      left: 0,
+      right: 0,
+    };
+    for (const item of stepQueueRef.current) {
+      counts[item.dir] += item.count;
+    }
+    setStepPendingCounts(counts);
+  };
+
+  const clearStepQueue = () => {
+    if (stepSlewTimerRef.current !== null) {
+      window.clearTimeout(stepSlewTimerRef.current);
+      stepSlewTimerRef.current = null;
+    }
+    stepQueueRef.current = [];
+    stepSlewBusyRef.current = false;
+    setStepPendingCounts({up: 0, down: 0, left: 0, right: 0});
+  };
+
   useEffect(() => {
     return () => {
-      if (stepSlewTimerRef.current !== null) {
-        window.clearTimeout(stepSlewTimerRef.current);
-        stepSlewTimerRef.current = null;
-      }
-      stepSlewBusyRef.current = false;
+      clearStepQueue();
     };
   }, []);
 
-  const handleStepTurn = async (dir: 'up' | 'down' | 'left' | 'right') => {
-    if (stepSlewBusyRef.current || telemetry.isSlewing) return;
+  const drainStepQueue = async () => {
+    if (stepSlewBusyRef.current) return;
+    const next = stepQueueRef.current.shift();
+    if (!next) return;
     stepSlewBusyRef.current = true;
-    setStepSlewBusy(true);
-    const startedAt = Date.now();
+    syncStepPendingCounts();
+    try {
+      await Promise.resolve(onJogServo(next.ha, next.va));
+    } catch {
+      // errors surfaced via telemetry.lastWarning
+    } finally {
+      if (stepQueueRef.current.length > 0 && stepSlewBusyRef.current) {
+        if (stepSlewTimerRef.current !== null) {
+          window.clearTimeout(stepSlewTimerRef.current);
+        }
+        stepSlewTimerRef.current = window.setTimeout(() => {
+          stepSlewTimerRef.current = null;
+          stepSlewBusyRef.current = false;
+          void drainStepQueue();
+        }, 100);
+      } else {
+        stepSlewBusyRef.current = false;
+      }
+    }
+  };
+
+  const handleStepTurn = (dir: 'up' | 'down' | 'left' | 'right') => {
     onUiClick?.();
     const rawHa = dir === 'right' ? stepHaDeg : dir === 'left' ? -stepHaDeg : 0;
     const rawVa = dir === 'down' ? stepVaDeg : dir === 'up' ? -stepVaDeg : 0;
     const effHa = slewPerspective === 'mirror' ? -rawHa : rawHa;
     const effVa = invertVa ? -rawVa : rawVa;
-    try {
-      await Promise.resolve(onJogServo(effHa, effVa));
-    } catch {
-      // errors surfaced via telemetry.lastWarning
-    } finally {
-      const elapsed = Date.now() - startedAt;
-      const remain = Math.max(0, 600 - elapsed);
-      if (stepSlewTimerRef.current !== null) {
-        window.clearTimeout(stepSlewTimerRef.current);
-      }
-      if (remain > 0) {
-        stepSlewTimerRef.current = window.setTimeout(() => {
-          stepSlewTimerRef.current = null;
-          stepSlewBusyRef.current = false;
-          setStepSlewBusy(false);
-        }, remain);
-      } else {
-        stepSlewTimerRef.current = null;
-        stepSlewBusyRef.current = false;
-        setStepSlewBusy(false);
-      }
+    const queue = stepQueueRef.current;
+    const tail = queue[queue.length - 1];
+    // Coalesce consecutive taps in the same direction so N taps execute N x step angle
+    if (tail && tail.dir === dir) {
+      tail.ha += effHa;
+      tail.va += effVa;
+      tail.count += 1;
+    } else {
+      queue.push({dir, ha: effHa, va: effVa, count: 1});
+    }
+    syncStepPendingCounts();
+    if (!stepSlewBusyRef.current) {
+      void drainStepQueue();
     }
   };
   const selectedTargetLabel = formatTargetShortLabel(selectedPrism);
@@ -1360,6 +1437,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
   const selectSlewPerspective = (next: 'ts' | 'mirror') => {
     onUiClick?.();
     setSlewPerspective(next);
+    saveCompassAimMode(next === 'mirror' ? 'toward_ts' : 'same_dir');
     try {
       localStorage.setItem('s5_slew_perspective_v1', next);
     } catch {
@@ -1552,6 +1630,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
 
   useEffect(() => {
     const handleCloseRemote = () => {
+      clearStepQueue();
       endWedgeHoldRef.current();
       setRemoteSubSheet(null);
       setCompassOpen(false);
@@ -1565,12 +1644,19 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
   }, []);
 
   useEffect(() => {
+    if (modal !== 'remote') {
+      clearStepQueue();
+    }
+  }, [modal]);
+
+  useEffect(() => {
     if (modal === null) return;
     const handleBack = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
       onUiClick?.();
       if (modal === 'remote') {
+        clearStepQueue();
         endWedgeHoldRef.current();
         if (remoteSubSheet !== null) {
           setRemoteSubSheet(null);
@@ -1655,15 +1741,20 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     );
     const wasLocked = prevLockedRef.current;
     prevLockedRef.current = lockedNow;
+    const isSilentRestore = Boolean(
+      telemetry.silentLockRestoreUntil && Date.now() < telemetry.silentLockRestoreUntil
+    );
     if (!wasLocked && lockedNow) {
-      setJustCaughtPrism(true);
-      if (caughtTimerRef.current !== null) {
-        window.clearTimeout(caughtTimerRef.current);
+      if (!isSilentRestore) {
+        setJustCaughtPrism(true);
+        if (caughtTimerRef.current !== null) {
+          window.clearTimeout(caughtTimerRef.current);
+        }
+        caughtTimerRef.current = window.setTimeout(() => {
+          setJustCaughtPrism(false);
+          caughtTimerRef.current = null;
+        }, 3400);
       }
-      caughtTimerRef.current = window.setTimeout(() => {
-        setJustCaughtPrism(false);
-        caughtTimerRef.current = null;
-      }, 3400);
     } else if (!lockedNow) {
       setJustCaughtPrism(false);
       if (caughtTimerRef.current !== null) {
@@ -1677,33 +1768,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
     telemetry.prismLocked,
     telemetry.edmMode,
     telemetry.trackingMode,
+    telemetry.silentLockRestoreUntil,
   ]);
-
-  const handleRunFtAutoCalibrate = async () => {
-    if (!onAutoCalibrateJoystick || ftCalibRunning) return;
-    onUiClick?.();
-    setFtCalibRunning(true);
-    setFtCalibMsg('FTConnect 旋回方向をチェック中...');
-    try {
-      const res = await onAutoCalibrateJoystick();
-      if (res && typeof res === 'object' && 'message' in res) {
-        setFtCalibMsg(res.message);
-      } else {
-        setFtCalibMsg('旋回方向チェックを完了しました');
-      }
-    } catch (err) {
-      setFtCalibMsg((err as Error).message || '方向チェックに失敗しました');
-    } finally {
-      setFtCalibRunning(false);
-      if (ftCalibTimerRef.current !== null) {
-        window.clearTimeout(ftCalibTimerRef.current);
-      }
-      ftCalibTimerRef.current = window.setTimeout(() => {
-        setFtCalibMsg(null);
-        ftCalibTimerRef.current = null;
-      }, 5000);
-    }
-  };
 
   return (
     <>
@@ -2294,7 +2360,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               className={
                 isTabletRemote
                   ? 'w-full flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0'
-                  : 'w-full h-5 flex flex-nowrap items-center justify-center gap-1 overflow-x-auto text-[9px] font-bold shrink-0'
+                  : 'w-full flex flex-nowrap items-center justify-between gap-1 overflow-hidden text-[9.5px] font-bold shrink-0'
               }
             >
               {!TrimbleS5Driver.isAndroidNative() && connectionMode === 'simulator' ? (
@@ -2305,12 +2371,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     isTabletRemote ? 'h-9 px-3 rounded-lg' : 'h-6 px-1.5'
                   }`}
                 >
-                  DEMO (接続)
+                  {isTabletRemote ? 'DEMO (接続)' : 'DEMO'}
                 </button>
               ) : isRealConnected ? (
                 <span
-                  className={`rounded border inline-flex items-center whitespace-nowrap shrink-0 ${
-                    isTabletRemote ? 'h-9 px-3 rounded-lg' : 'h-6 px-1.5'
+                  className={`rounded border inline-flex items-center whitespace-nowrap min-w-0 ${
+                    isTabletRemote ? 'h-9 px-3 rounded-lg shrink-0' : 'h-6 px-1.5 max-w-[92px] truncate'
                   } ${
                     telemetry.s5Verified
                       ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
@@ -2329,13 +2395,13 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     isTabletRemote ? 'h-9 px-3 rounded-lg' : 'h-6 px-1.5'
                   }`}
                 >
-                  未接続 (接続)
+                  {isTabletRemote ? '未接続 (接続)' : '未接続'}
                 </button>
               )}
               {isTiltExceeded(telemetry, tiltToleranceSec, connectionMode) && (
                 <span
                   className={`rounded bg-red-50 text-red-800 border border-red-300 inline-flex items-center whitespace-nowrap shrink-0 ${
-                    isTabletRemote ? 'h-9 px-3 rounded-lg' : 'h-6 px-1.5'
+                    isTabletRemote ? 'h-9 px-3 rounded-lg' : 'h-6 px-1'
                   }`}
                 >
                   要整準
@@ -2383,7 +2449,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     className={`border font-bold flex items-center justify-center whitespace-nowrap shrink-0 ${
                       isTabletRemote
                         ? 'h-9 min-w-[86px] px-3 rounded-lg text-xs gap-1.5'
-                        : 'h-6 min-w-[62px] px-1.5 rounded text-[9.5px] gap-0.5'
+                        : 'h-6 px-1.5 rounded text-[9.5px] gap-0.5'
                     } ${
                       invertVa
                         ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
@@ -2397,62 +2463,39 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               )}
             </div>
 
-            {connectionMode === 'android_ftconnect' && !compassOpen && (
+            {connectionMode === 'android_ftconnect' && !compassOpen && onSelectFtJoystickPreset && (
               <div className="relative w-full flex flex-col gap-1 shrink-0">
                 <div className={`flex items-center ${isTabletRemote ? 'gap-2' : 'gap-1'}`}>
-                  {onAutoCalibrateJoystick && (
-                    <button
-                      type="button"
-                      disabled={ftCalibRunning || !isRealConnected}
-                      onClick={handleRunFtAutoCalibrate}
-                      className={`rounded-md bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-extrabold whitespace-nowrap shrink-0 ${
-                        isTabletRemote ? 'h-9 px-3.5 rounded-lg text-xs' : 'h-6 px-2 text-[9.5px]'
-                      }`}
-                    >
-                      {ftCalibRunning ? '方向チェック中...' : '旋回方向自動チェック'}
-                    </button>
-                  )}
-                  {onSelectFtJoystickPreset && (
-                    <select
-                      aria-label="FTConnect 旋回方向コード配列"
-                      value={
-                        ftJoystickConfig && ftJoystickConfig.presetId !== 'custom'
-                          ? ftJoystickConfig.presetId
-                          : 'custom'
+                  <select
+                    aria-label="FTConnect 旋回方向コード配列"
+                    value={
+                      ftJoystickConfig && ftJoystickConfig.presetId !== 'custom'
+                        ? ftJoystickConfig.presetId
+                        : 'custom'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value as FtJoystickPresetId;
+                      if (val !== 'custom') {
+                        onUiClick?.();
+                        onSelectFtJoystickPreset(val);
                       }
-                      onChange={(e) => {
-                        const val = e.target.value as FtJoystickPresetId;
-                        if (val !== 'custom') {
-                          onUiClick?.();
-                          onSelectFtJoystickPreset(val);
-                        }
-                      }}
-                      className={`flex-1 min-w-0 border border-slate-300 bg-white font-bold text-slate-800 ${
-                        isTabletRemote ? 'h-9 px-2.5 rounded-lg text-xs' : 'h-6 px-1 rounded-md text-[9.5px]'
-                      }`}
-                    >
-                      {FT_JOYSTICK_PRESETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                      {ftJoystickConfig?.presetId === 'custom' && (
-                        <option value="custom">
-                          {`自動検出 (上:${ftJoystickConfig.up} 下:${ftJoystickConfig.down} 左:${ftJoystickConfig.left} 右:${ftJoystickConfig.right})`}
-                        </option>
-                      )}
-                    </select>
-                  )}
-                </div>
-                {ftCalibMsg && (
-                  <div
-                    className={`absolute left-0 right-0 top-full mt-1 z-20 rounded bg-sky-50 border border-sky-300 font-bold text-sky-900 text-center truncate shadow-md pointer-events-none ${
-                      isTabletRemote ? 'px-3 py-1 text-xs' : 'px-1.5 py-0.5 text-[9.5px]'
+                    }}
+                    className={`flex-1 min-w-0 border border-slate-300 bg-white font-bold text-slate-800 ${
+                      isTabletRemote ? 'h-9 px-2.5 rounded-lg text-xs' : 'h-6 px-1 rounded-md text-[9.5px]'
                     }`}
                   >
-                    {ftCalibMsg}
-                  </div>
-                )}
+                    {FT_JOYSTICK_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                    {ftJoystickConfig?.presetId === 'custom' && (
+                      <option value="custom">
+                        {`自動検出 (上:${ftJoystickConfig.up} 下:${ftJoystickConfig.down} 左:${ftJoystickConfig.left} 右:${ftJoystickConfig.right})`}
+                      </option>
+                    )}
+                  </select>
+                </div>
               </div>
             )}
 
@@ -2790,8 +2833,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       </span>
                     </div>
                     <div className="text-[10px] font-sans font-bold text-slate-500 flex flex-wrap gap-x-2">
-                      <span className="text-sky-700">■スマホ</span>
-                      <span className="text-red-600">▲旋回先</span>
+                      <span className="text-sky-700">
+                        {compassAimMode === 'toward_ts' ? '■スマホ(→TS)' : '■スマホ'}
+                      </span>
+                      <span className="text-red-600">
+                        {compassAimMode === 'toward_ts' ? '▲旋回先(→ミラー)' : '▲旋回先'}
+                      </span>
                       <span className="text-amber-700">●現在TS</span>
                     </div>
                   </div>
@@ -2805,7 +2852,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       type="button"
                       onClick={() => {
                         onUiClick?.();
-                        setCompassAimMode('toward_ts');
+                        saveCompassAimMode('toward_ts');
                       }}
                       className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-extrabold ${
                         compassAimMode === 'toward_ts'
@@ -2819,7 +2866,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       type="button"
                       onClick={() => {
                         onUiClick?.();
-                        setCompassAimMode('same_dir');
+                        saveCompassAimMode('same_dir');
                       }}
                       className={`min-h-[38px] px-2 rounded-lg border text-[11px] font-extrabold ${
                         compassAimMode === 'same_dir'
@@ -2865,6 +2912,11 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       <span>0°</span>
                     </button>
                   </div>
+                  {Math.abs(compassOffsetDeg) > 120 && (
+                    <div className="text-[10.5px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded px-2 py-1">
+                      ※補正角が大きいため向きが反転している可能性があります。「0°」でリセットして確認してください
+                    </div>
+                  )}
                 </div>
 
                 {/* VA & Search Options */}
@@ -2971,7 +3023,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               {compassStatusMsg ? (
                 <div
                   role="status"
-                  className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-sky-700 text-white border border-sky-900 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap max-w-[94%] truncate"
+                  className={`pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-full bg-sky-700 text-white border border-sky-900 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap truncate ${
+                    isTabletRemote ? 'max-w-[58%]' : 'max-w-[48%]'
+                  }`}
                 >
                   <Compass className={`w-3 h-3 shrink-0 ${compassSlewing ? 'animate-spin' : ''}`} />
                   <span className="truncate">{compassStatusMsg}</span>
@@ -2979,10 +3033,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               ) : justCaughtPrism ? (
                 <div
                   role="status"
-                  className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white border border-emerald-800 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap"
+                  className={`pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-full bg-emerald-600 text-white border border-emerald-800 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap truncate ${
+                    isTabletRemote ? 'max-w-[58%]' : 'max-w-[48%]'
+                  }`}
                 >
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
-                  <span>プリズムをキャッチ！（ロック中）</span>
+                  <span className="truncate">プリズム捕捉（ロック中）</span>
                 </div>
               ) : null}
 
@@ -2992,17 +3048,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 <button
                   type="button"
                   aria-label={`左へ${fmtStepDeg(stepHaDeg)}度旋回`}
-                  aria-disabled={stepSlewBusy || telemetry.isSlewing}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void handleStepTurn('left')}
-                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-all focus-visible:outline-none ${
-                    stepSlewBusy
-                      ? 'opacity-65 cursor-default'
-                      : 'cursor-pointer active:scale-95'
-                  } ${
+                  onClick={() => handleStepTurn('left')}
+                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-transform cursor-pointer active:scale-95 focus-visible:outline-none ${
                     isTabletRemote
-                      ? 'top-0 left-0 w-[122px] h-[76px]'
-                      : 'top-0 left-0 w-[82px] h-[52px]'
+                      ? 'top-0 left-0 w-[23%] h-[14.5%]'
+                      : 'top-0 left-0 w-[25%] h-[16%]'
                   }`}
                 >
                   <svg
@@ -3029,21 +3080,21 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       {fmtStepDeg(stepHaDeg)}°
                     </text>
                   </svg>
+                  {stepPendingCounts.left > 0 && (
+                    <span className="pointer-events-none absolute -top-1 -right-1 rounded bg-slate-900 text-amber-300 font-mono text-[9px] font-black leading-none px-1 py-0.5 shadow">
+                      +{stepPendingCounts.left}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
                   aria-label={`上へ${fmtStepDeg(stepVaDeg)}度旋回`}
-                  aria-disabled={stepSlewBusy || telemetry.isSlewing}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void handleStepTurn('up')}
-                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-all focus-visible:outline-none ${
-                    stepSlewBusy
-                      ? 'opacity-65 cursor-default'
-                      : 'cursor-pointer active:scale-95'
-                  } ${
+                  onClick={() => handleStepTurn('up')}
+                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-transform cursor-pointer active:scale-95 focus-visible:outline-none ${
                     isTabletRemote
-                      ? 'top-0 right-0 w-[90px] h-[102px]'
-                      : 'top-0 right-0 w-[60px] h-[72px]'
+                      ? 'top-0 right-0 w-[16.5%] h-[20%]'
+                      : 'top-0 right-0 w-[18%] h-[22%]'
                   }`}
                 >
                   <svg
@@ -3070,21 +3121,21 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       {fmtStepDeg(stepVaDeg)}°
                     </text>
                   </svg>
+                  {stepPendingCounts.up > 0 && (
+                    <span className="pointer-events-none absolute -top-1 -left-1 rounded bg-slate-900 text-amber-300 font-mono text-[9px] font-black leading-none px-1 py-0.5 shadow">
+                      +{stepPendingCounts.up}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
                   aria-label={`下へ${fmtStepDeg(stepVaDeg)}度旋回`}
-                  aria-disabled={stepSlewBusy || telemetry.isSlewing}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void handleStepTurn('down')}
-                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-all focus-visible:outline-none ${
-                    stepSlewBusy
-                      ? 'opacity-65 cursor-default'
-                      : 'cursor-pointer active:scale-95'
-                  } ${
+                  onClick={() => handleStepTurn('down')}
+                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-transform cursor-pointer active:scale-95 focus-visible:outline-none ${
                     isTabletRemote
-                      ? 'bottom-0 left-0 w-[90px] h-[102px]'
-                      : 'bottom-0 left-0 w-[60px] h-[72px]'
+                      ? 'bottom-0 left-0 w-[16.5%] h-[20%]'
+                      : 'bottom-0 left-0 w-[18%] h-[22%]'
                   }`}
                 >
                   <svg
@@ -3111,21 +3162,21 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       {fmtStepDeg(stepVaDeg)}°
                     </text>
                   </svg>
+                  {stepPendingCounts.down > 0 && (
+                    <span className="pointer-events-none absolute -bottom-1 -right-1 rounded bg-slate-900 text-amber-300 font-mono text-[9px] font-black leading-none px-1 py-0.5 shadow">
+                      +{stepPendingCounts.down}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
                   aria-label={`右へ${fmtStepDeg(stepHaDeg)}度旋回`}
-                  aria-disabled={stepSlewBusy || telemetry.isSlewing}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void handleStepTurn('right')}
-                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-all focus-visible:outline-none ${
-                    stepSlewBusy
-                      ? 'opacity-65 cursor-default'
-                      : 'cursor-pointer active:scale-95'
-                  } ${
+                  onClick={() => handleStepTurn('right')}
+                  className={`group absolute z-10 p-0 bg-transparent border-0 touch-manipulation select-none transition-transform cursor-pointer active:scale-95 focus-visible:outline-none ${
                     isTabletRemote
-                      ? 'bottom-0 right-0 w-[122px] h-[76px]'
-                      : 'bottom-0 right-0 w-[82px] h-[52px]'
+                      ? 'bottom-0 right-0 w-[23%] h-[14.5%]'
+                      : 'bottom-0 right-0 w-[25%] h-[16%]'
                   }`}
                 >
                   <svg
@@ -3152,11 +3203,16 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       {fmtStepDeg(stepHaDeg)}°
                     </text>
                   </svg>
+                  {stepPendingCounts.right > 0 && (
+                    <span className="pointer-events-none absolute -bottom-1 -left-1 rounded bg-slate-900 text-amber-300 font-mono text-[9px] font-black leading-none px-1 py-0.5 shadow">
+                      +{stepPendingCounts.right}
+                    </span>
+                  )}
                 </button>
               <svg
                 viewBox="0 0 300 300"
                 className={`drop-shadow-md touch-none select-none ${
-                  isTabletRemote ? 'w-[92%] h-[92%]' : 'w-[89%] h-[89%]'
+                  isTabletRemote ? 'w-[86%] h-[86%]' : 'w-[76%] h-[76%]'
                 }`}
                 onPointerUp={(e) => endWedgeHold(e.pointerId)}
                 onPointerCancel={(e) => endWedgeHold(e.pointerId)}
@@ -3177,8 +3233,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 <circle cx="150" cy="150" r="146" fill="#FFFFFF" stroke="#CA8A04" strokeWidth="2.8" />
                 {Array.from({length: 24}).map((_, idx) => {
                   const ang = (idx * 15 * Math.PI) / 180;
-                  const r1 = idx % 6 === 0 ? 138 : 140.5;
-                  const r2 = 144;
+                  const r1 = idx % 6 === 0 ? 140 : 142;
+                  const r2 = 145;
                   return (
                     <line
                       key={idx}
@@ -3192,7 +3248,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   );
                 })}
 
-                {/* 2-Type Concentric Annular Wedges: Outer (標準 / 高速時40°/s: 84..138), Inner (微動: 42..84) */}
+                {/* 2-Type Concentric Annular Wedges: Outer (標準 / 高速: 98..140), Inner (微動: 44..98) with 12-unit moat to Search (r=32) */}
                 {(
                   [
                     {
@@ -3232,7 +3288,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     <g key={sector.dir}>
                       {/* Outer Ring: 標準 (高速チェック時は高速) */}
                       <path
-                        d={annularWedgePath(150, 150, 84, 138, sector.startDeg, sector.endDeg)}
+                        d={annularWedgePath(150, 150, 98, 140, sector.startDeg, sector.endDeg)}
                         fill={activeWedgeKey === outerKey ? '#F59E0B' : 'url(#dialOuterGrad)'}
                         stroke={highSpeedEnabled ? '#78350F' : '#92400E'}
                         strokeWidth={highSpeedEnabled ? '2.6' : '2.1'}
@@ -3259,12 +3315,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                         onPointerCancel={(e) => endWedgeHold(e.pointerId)}
                         onContextMenu={(e) => e.preventDefault()}
                       />
-                      {/* Inner Ring: 微動 */}
+                      {/* Inner Ring: 微動 (expanded for easier pressing, separated from center search) */}
                       <path
-                        d={annularWedgePath(150, 150, 42, 84, sector.startDeg, sector.endDeg)}
+                        d={annularWedgePath(150, 150, 44, 98, sector.startDeg, sector.endDeg)}
                         fill={activeWedgeKey === fineKey ? '#FEF08A' : 'url(#dialInnerGrad)'}
                         stroke="#CA8A04"
-                        strokeWidth="2.0"
+                        strokeWidth="2.1"
                         className="cursor-pointer hover:opacity-95 touch-none select-none"
                         onPointerDown={(e) => {
                           e.preventDefault();
@@ -3301,36 +3357,36 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   strokeLinejoin="round"
                   className="pointer-events-none"
                 >
-                  {/* Up: Outer (2 or 3), Inner (1) */}
-                  {highSpeedEnabled && <polyline points="140,26 150,19 160,26" />}
-                  <polyline points="140,36 150,29 160,36" />
-                  <polyline points="140,46 150,39 160,46" />
-                  <polyline points="143,91 150,83 157,91" />
+                  {/* Up: Outer (2 or 3), Inner (1, centered in 44..98) */}
+                  {highSpeedEnabled && <polyline points="140,22 150,15 160,22" />}
+                  <polyline points="140,32 150,25 160,32" />
+                  <polyline points="140,42 150,35 160,42" />
+                  <polyline points="140,85 150,74 160,85" strokeWidth="3.2" />
 
                   {/* Down: Outer (2 or 3), Inner (1) */}
-                  {highSpeedEnabled && <polyline points="140,274 150,281 160,274" />}
-                  <polyline points="140,264 150,271 160,264" />
-                  <polyline points="140,254 150,261 160,254" />
-                  <polyline points="143,209 150,217 157,209" />
+                  {highSpeedEnabled && <polyline points="140,278 150,285 160,278" />}
+                  <polyline points="140,268 150,275 160,268" />
+                  <polyline points="140,258 150,265 160,258" />
+                  <polyline points="140,215 150,226 160,215" strokeWidth="3.2" />
 
                   {/* Left: Outer (2 or 3), Inner (1) */}
-                  {highSpeedEnabled && <polyline points="26,140 19,150 26,160" />}
-                  <polyline points="36,140 29,150 36,160" />
-                  <polyline points="46,140 39,150 46,160" />
-                  <polyline points="91,143 83,150 91,157" />
+                  {highSpeedEnabled && <polyline points="22,140 15,150 22,160" />}
+                  <polyline points="32,140 25,150 32,160" />
+                  <polyline points="42,140 35,150 42,160" />
+                  <polyline points="85,140 74,150 85,160" strokeWidth="3.2" />
 
                   {/* Right: Outer (2 or 3), Inner (1) */}
-                  {highSpeedEnabled && <polyline points="274,140 281,150 274,160" />}
-                  <polyline points="264,140 271,150 264,160" />
-                  <polyline points="254,140 261,150 254,160" />
-                  <polyline points="209,143 217,150 209,157" />
+                  {highSpeedEnabled && <polyline points="278,140 285,150 278,160" />}
+                  <polyline points="268,140 275,150 268,160" />
+                  <polyline points="258,140 265,150 258,160" />
+                  <polyline points="215,140 226,150 215,160" strokeWidth="3.2" />
                 </g>
 
-                {/* Center Circle: サーチ / 探索中(タップで中止) / プリズムキャッチ状態 */}
+                {/* Center Circle: サーチ / 探索中(タップで中止) / プリズムキャッチ状態 (with 12-unit gap from 微動) */}
                 <circle
                   cx="150"
                   cy="150"
-                  r="40"
+                  r="32"
                   fill={
                     telemetry.isSearching || compassSlewing
                       ? '#DC2626'
@@ -3348,7 +3404,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       : '#B45309'
                   }
                   strokeWidth={
-                    justCaughtPrism || telemetry.isSearching || compassSlewing ? '4' : '3'
+                    justCaughtPrism || telemetry.isSearching || compassSlewing ? '3.6' : '2.8'
                   }
                   className="cursor-pointer hover:opacity-95 active:opacity-85"
                   onClick={() => {
@@ -3363,7 +3419,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 <circle
                   cx="150"
                   cy="150"
-                  r="34"
+                  r="27"
                   fill="none"
                   stroke={
                     telemetry.isSearching || compassSlewing || justCaughtPrism
@@ -3376,7 +3432,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     telemetry.isSearching || compassSlewing || justCaughtPrism ? '0.8' : '0.45'
                   }
                   strokeWidth={
-                    telemetry.isSearching || compassSlewing || justCaughtPrism ? '2' : '1.2'
+                    telemetry.isSearching || compassSlewing || justCaughtPrism ? '1.8' : '1.1'
                   }
                   className="pointer-events-none"
                 />
@@ -3386,7 +3442,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       x="150"
                       y="147"
                       textAnchor="middle"
-                      fontSize="13.5"
+                      fontSize="12"
                       fontWeight="900"
                       fill="#FFFFFF"
                       className="pointer-events-none"
@@ -3395,9 +3451,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     </text>
                     <text
                       x="150"
-                      y="162"
+                      y="160"
                       textAnchor="middle"
-                      fontSize="9.5"
+                      fontSize="8.5"
                       fontWeight="800"
                       fill="#FEE2E2"
                       className="pointer-events-none"
@@ -3409,9 +3465,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   <>
                     <text
                       x="150"
-                      y="148"
+                      y="147"
                       textAnchor="middle"
-                      fontSize="13.5"
+                      fontSize="11"
                       fontWeight="900"
                       fill={justCaughtPrism ? '#FFFFFF' : '#065F46'}
                       className="pointer-events-none"
@@ -3420,9 +3476,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     </text>
                     <text
                       x="150"
-                      y="163"
+                      y="160"
                       textAnchor="middle"
-                      fontSize="9.5"
+                      fontSize="8"
                       fontWeight="800"
                       fill={justCaughtPrism ? '#D1FAE5' : '#047857'}
                       className="pointer-events-none"
@@ -3433,9 +3489,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 ) : (
                   <text
                     x="150"
-                    y="155"
+                    y="154.5"
                     textAnchor="middle"
-                    fontSize="15.5"
+                    fontSize="13.5"
                     fontWeight="900"
                     fill="#0F172A"
                     className="pointer-events-none"
@@ -3520,6 +3576,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     }
                     searchTowardPhoneTokenRef.current += 1;
                     setCompassSlewing(false);
+                    clearStepQueue();
                     endWedgeHold();
                     onStopServo?.();
                   }}
@@ -4085,66 +4142,78 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                     </button>
                   </div>
 
-                  {/* Step slew angles (Horizontal vs Vertical separated) */}
-                  <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-2 space-y-1.5">
+                  {/* Step slew angles (Horizontal vs Vertical separated, normal & high-speed) */}
+                  <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-2 space-y-2">
                     <div className="text-[11px] font-extrabold text-amber-950">
                       ステップ旋回角 (°)（上下・左右ボタン）
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          {label: '左右 HA', key: 'stepHaDeg'},
-                          {label: '上下 VA', key: 'stepVaDeg'},
-                        ] as const
-                      ).map((item) => {
-                        const curVal = speedDraft[item.key];
-                        const isPreset = (STEP_ANGLE_PRESETS as readonly number[]).includes(curVal);
-                        return (
-                          <div key={item.key} className="space-y-1">
-                            <label className="block text-[10.5px] font-bold text-slate-700">
-                              {item.label}
-                            </label>
-                            <div className="flex items-center gap-1">
-                              <select
-                                aria-label={`${item.label} 旋回角プリセット`}
-                                value={isPreset ? String(curVal) : 'custom'}
-                                onChange={(e) => {
-                                  if (e.target.value !== 'custom') {
-                                    const next = parseFloat(e.target.value);
-                                    if (Number.isFinite(next)) {
-                                      setSpeedDraft((prev) => ({...prev, [item.key]: next}));
+                    {(
+                      [
+                        {title: '通常（高速OFF）', haKey: 'stepHaDeg', vaKey: 'stepVaDeg'},
+                        {title: '高速ON', haKey: 'highStepHaDeg', vaKey: 'highStepVaDeg'},
+                      ] as const
+                    ).map((grp) => (
+                      <div key={grp.title} className="space-y-1">
+                        <div className="text-[10px] font-extrabold text-amber-900/90">
+                          {grp.title}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(
+                            [
+                              {label: '左右 HA', key: grp.haKey},
+                              {label: '上下 VA', key: grp.vaKey},
+                            ] as const
+                          ).map((item) => {
+                            const curVal = speedDraft[item.key];
+                            const isPreset = (STEP_ANGLE_PRESETS as readonly number[]).includes(curVal);
+                            return (
+                              <div key={item.key} className="space-y-1">
+                                <label className="block text-[10.5px] font-bold text-slate-700">
+                                  {item.label}
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  <select
+                                    aria-label={`${grp.title} ${item.label} 旋回角プリセット`}
+                                    value={isPreset ? String(curVal) : 'custom'}
+                                    onChange={(e) => {
+                                      if (e.target.value !== 'custom') {
+                                        const next = parseFloat(e.target.value);
+                                        if (Number.isFinite(next)) {
+                                          setSpeedDraft((prev) => ({...prev, [item.key]: next}));
+                                        }
+                                      }
+                                    }}
+                                    className="h-8 px-1 rounded bg-white border border-amber-300 font-mono text-[10.5px] font-bold text-slate-900 shrink-0"
+                                  >
+                                    {STEP_ANGLE_PRESETS.map((v) => (
+                                      <option key={v} value={String(v)}>
+                                        {v}°
+                                      </option>
+                                    ))}
+                                    {!isPreset && <option value="custom">任意</option>}
+                                  </select>
+                                  <NumericInput
+                                    min={0.1}
+                                    max={180}
+                                    allowNegative={false}
+                                    fallback={DEFAULT_SERVO_SLEW_SPEEDS[item.key]}
+                                    value={curVal}
+                                    aria-label={`${grp.title} ${item.label} ステップ旋回角`}
+                                    onLiveChange={(next) =>
+                                      setSpeedDraft((prev) => ({...prev, [item.key]: next}))
                                     }
-                                  }
-                                }}
-                                className="h-8 px-1 rounded bg-white border border-amber-300 font-mono text-[10.5px] font-bold text-slate-900 shrink-0"
-                              >
-                                {STEP_ANGLE_PRESETS.map((v) => (
-                                  <option key={v} value={String(v)}>
-                                    {v}°
-                                  </option>
-                                ))}
-                                {!isPreset && <option value="custom">任意</option>}
-                              </select>
-                              <NumericInput
-                                min={0.1}
-                                max={180}
-                                allowNegative={false}
-                                fallback={DEFAULT_SERVO_SLEW_SPEEDS[item.key]}
-                                value={curVal}
-                                aria-label={`${item.label} ステップ旋回角`}
-                                onLiveChange={(next) =>
-                                  setSpeedDraft((prev) => ({...prev, [item.key]: next}))
-                                }
-                                onCommit={(next) =>
-                                  setSpeedDraft((prev) => ({...prev, [item.key]: next}))
-                                }
-                                className="w-full min-w-0 h-8 px-1.5 rounded bg-white border border-amber-400 font-mono text-right font-extrabold text-slate-950"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                                    onCommit={(next) =>
+                                      setSpeedDraft((prev) => ({...prev, [item.key]: next}))
+                                    }
+                                    className="w-full min-w-0 h-8 px-1.5 rounded bg-white border border-amber-400 font-mono text-right font-extrabold text-slate-950"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
                   {/* Continuous jog speeds */}
@@ -4272,6 +4341,42 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   </div>
                 </div>
 
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-bold text-slate-700">スマホの向け方</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick?.();
+                        saveCompassAimMode('toward_ts');
+                        setCompassCfgMsg('コンパス基準を「ミラー側 (+180°)」に設定しました');
+                      }}
+                      className={`min-h-[36px] px-2 rounded-lg border text-[11px] font-extrabold ${
+                        compassAimMode === 'toward_ts'
+                          ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      ミラー側 (+180°)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick?.();
+                        saveCompassAimMode('same_dir');
+                        setCompassCfgMsg('コンパス基準を「TS側 (0°)」に設定しました');
+                      }}
+                      className={`min-h-[36px] px-2 rounded-lg border text-[11px] font-extrabold ${
+                        compassAimMode === 'same_dir'
+                          ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      TS側 (0°)
+                    </button>
+                  </div>
+                </div>
+
                 <div className="rounded-lg bg-amber-50/90 border border-amber-200 p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-[10.5px] gap-2">
                     <span className="font-bold text-slate-700">
@@ -4306,6 +4411,11 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       <span>0°</span>
                     </button>
                   </div>
+                  {Math.abs(compassOffsetDeg) > 120 && (
+                    <div className="text-[10.5px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded px-2 py-1">
+                      ※補正角が大きいです。ミラー側/TS側の設定とスマホ向きを確認してください
+                    </div>
+                  )}
                   {compassCfgMsg && (
                     <div className="text-[10.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
                       {compassCfgMsg}
@@ -4327,7 +4437,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      onTurnToAngles(degToRad(parseFloat(slewDeg) || 0), degToRad(90));
+                      onTurnToAngles(degToRad(parseFloat(slewDeg) || 0), f1CurrentVaRad);
                     }}
                     className="px-3 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] text-slate-950 font-bold whitespace-nowrap"
                   >

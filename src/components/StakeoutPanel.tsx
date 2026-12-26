@@ -31,6 +31,7 @@ import {
   calcPointFromPolar,
   calcStakeoutGuidance,
   formatDMS,
+  normalizeRad,
 } from '../utils/surveyMath';
 import {applyRule, fmtCoord, fmtDist, fmtHeight, getActiveCalc} from '../utils/rounding';
 import {
@@ -822,6 +823,54 @@ export const StakeoutPanel: React.FC<StakeoutPanelProps> = ({
         scaleFactor,
       })
     : null;
+
+  const startStakeoutWithSlew = (pt: {name: string; x: number; y: number; z?: number}) => {
+    const {azimuthRad, hd} = calcAzimuthAndDist(
+      station.stationX,
+      station.stationY,
+      station.stationZ,
+      pt.x,
+      pt.y,
+      pt.z ?? station.stationZ
+    );
+    if (hd < 0.001) {
+      setSlewNoticeIsError(true);
+      setSlewNotice('測設点が器械点と同位置のため偏角旋回できません');
+      return;
+    }
+    const targetHaRad = normalizeRad(azimuthRad - station.backsightZeroOffsetRad);
+    const curF1Va =
+      telemetry.face === 1
+        ? telemetry.vaRad
+        : normalizeRad(Math.PI * 2 - telemetry.vaRad);
+    setStakeShot(null);
+    targetEntrySdSeqRef.current = latestSdSeqRef.current;
+    setSlewNoticeIsError(false);
+    setSlewNotice(`${pt.name} へ旋回中... HA ${formatDMS(targetHaRad)}`);
+    setIsTurningToTarget(true);
+    void Promise.resolve(onTurnToTarget(targetHaRad, curF1Va))
+      .then((ok) => {
+        if (ok === false) {
+          const errMsg =
+            latestWarningRef.current ||
+            '旋回を実行できませんでした（接続・整準・設定を確認）';
+          setSlewNoticeIsError(true);
+          setSlewNotice(`偏角旋回エラー: ${errMsg}`);
+        } else {
+          setSlewNoticeIsError(false);
+          setSlewNotice(
+            `旋回完了: ${pt.name} (HA ${formatDMS(targetHaRad)} · 目標HD ${fmtDist(hd)}m)`
+          );
+        }
+      })
+      .catch((err) => {
+        setSlewNoticeIsError(true);
+        setSlewNotice(`偏角旋回エラー: ${(err as Error).message}`);
+      })
+      .finally(() => {
+        setIsTurningToTarget(false);
+      });
+  };
 
   const adjacentSegments = useMemo(() => {
     if (!target || stakeSection !== 'coord') return [];
@@ -2168,6 +2217,7 @@ export const StakeoutPanel: React.FC<StakeoutPanelProps> = ({
                     onClick={() => {
                       setSelectedStationIdx(idx);
                       setViewTab('radar');
+                      startStakeoutWithSlew(st);
                     }}
                     className={`w-full min-h-[54px] px-3 py-2.5 flex items-center justify-between text-left text-xs ${
                       idx === selectedStationIdx ? 'bg-[#FEF9C3]' : 'hover:bg-[#FEFCE8]'
@@ -2442,6 +2492,7 @@ export const StakeoutPanel: React.FC<StakeoutPanelProps> = ({
                               if (isHidden) return;
                               onSelectTarget(pt.id);
                               setViewTab('radar');
+                              startStakeoutWithSlew(pt);
                             }}
                             className={`min-h-[34px] px-2.5 shrink-0 whitespace-nowrap rounded-xl border text-xs font-extrabold flex items-center gap-1 ${
                               isHidden

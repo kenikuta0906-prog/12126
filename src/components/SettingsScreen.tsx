@@ -4189,57 +4189,69 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </button>
                   </div>
 
-                  <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-2.5 space-y-2">
+                  <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-2.5 space-y-2.5">
                     <div className="text-[11px] font-extrabold text-amber-950">
                       ステップ旋回角 (°)（上下・左右ボタン）
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(
-                        [
-                          {label: '左右 HA', key: 'stepHaDeg'},
-                          {label: '上下 VA', key: 'stepVaDeg'},
-                        ] as const
-                      ).map((item) => {
-                        const curVal = curSpeeds[item.key];
-                        const isPreset = (STEP_ANGLE_PRESETS as readonly number[]).includes(curVal);
-                        return (
-                          <div key={item.key} className="space-y-1">
-                            <label className="block text-[11px] font-bold text-slate-700">
-                              {item.label}
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                              <select
-                                aria-label={`${item.label} 旋回角プリセット`}
-                                value={isPreset ? String(curVal) : 'custom'}
-                                onChange={(e) => {
-                                  if (e.target.value !== 'custom') {
-                                    updateSpeedField(item.key, e.target.value);
-                                  }
-                                }}
-                                className="h-10 px-2 rounded-lg bg-white border border-amber-300 font-mono text-xs font-bold text-slate-900 shrink-0"
-                              >
-                                {STEP_ANGLE_PRESETS.map((v) => (
-                                  <option key={v} value={String(v)}>
-                                    {v}°
-                                  </option>
-                                ))}
-                                {!isPreset && <option value="custom">任意</option>}
-                              </select>
-                              <NumericInput
-                                min={0.1}
-                                max={180}
-                                allowNegative={false}
-                                fallback={DEFAULT_SERVO_SLEW_SPEEDS[item.key]}
-                                value={curVal}
-                                aria-label={`${item.label} ステップ旋回角`}
-                                onCommit={(next) => updateSpeedField(item.key, String(next))}
-                                className="w-full min-w-0 h-10 px-2.5 rounded-lg bg-white border border-amber-400 font-mono tabular-nums font-bold text-right text-sm sm:text-xs"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    {(
+                      [
+                        {title: '通常（高速OFF）', haKey: 'stepHaDeg', vaKey: 'stepVaDeg'},
+                        {title: '高速ON', haKey: 'highStepHaDeg', vaKey: 'highStepVaDeg'},
+                      ] as const
+                    ).map((grp) => (
+                      <div key={grp.title} className="space-y-1.5">
+                        <div className="text-[10.5px] font-extrabold text-amber-900/90">
+                          {grp.title}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {(
+                            [
+                              {label: '左右 HA', key: grp.haKey},
+                              {label: '上下 VA', key: grp.vaKey},
+                            ] as const
+                          ).map((item) => {
+                            const curVal = curSpeeds[item.key];
+                            const isPreset = (STEP_ANGLE_PRESETS as readonly number[]).includes(curVal);
+                            return (
+                              <div key={item.key} className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-700">
+                                  {item.label}
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    aria-label={`${grp.title} ${item.label} 旋回角プリセット`}
+                                    value={isPreset ? String(curVal) : 'custom'}
+                                    onChange={(e) => {
+                                      if (e.target.value !== 'custom') {
+                                        updateSpeedField(item.key, e.target.value);
+                                      }
+                                    }}
+                                    className="h-10 px-2 rounded-lg bg-white border border-amber-300 font-mono text-xs font-bold text-slate-900 shrink-0"
+                                  >
+                                    {STEP_ANGLE_PRESETS.map((v) => (
+                                      <option key={v} value={String(v)}>
+                                        {v}°
+                                      </option>
+                                    ))}
+                                    {!isPreset && <option value="custom">任意</option>}
+                                  </select>
+                                  <NumericInput
+                                    min={0.1}
+                                    max={180}
+                                    allowNegative={false}
+                                    fallback={DEFAULT_SERVO_SLEW_SPEEDS[item.key]}
+                                    value={curVal}
+                                    aria-label={`${grp.title} ${item.label} ステップ旋回角`}
+                                    onCommit={(next) => updateSpeedField(item.key, String(next))}
+                                    className="w-full min-w-0 h-10 px-2.5 rounded-lg bg-white border border-amber-400 font-mono tabular-nums font-bold text-right text-sm sm:text-xs"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
                   <div className="space-y-2">

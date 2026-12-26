@@ -411,6 +411,14 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
     mode: 'pan' | 'turn_ts' | 'move_prism' | 'link_photo';
     seq: number;
   } | null>(null);
+  const [obsFocusReq, setObsFocusReq] = useState<{
+    seq: number;
+    mode: 'point';
+    pointId: string;
+    skipSelect?: boolean;
+  } | null>(null);
+  const obsFocusSeqRef = useRef<number>(Date.now());
+  const prevObsIdsRef = useRef<string[]>(observations.map((o) => o.id));
   const [mapInteractionMode, setMapInteractionMode] = useState<string>('pan');
   const dimension: '2D' | '3D' = '3D';
   const [twoFace, setTwoFace] = useState<boolean>(defaultTwoFace);
@@ -443,17 +451,11 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
     0
   );
   const boundaryMarkerTextClass =
-    boundaryMarkerVisualLen <= 3.5
+    boundaryMarkerVisualLen <= 6
       ? 'text-[11px] sm:text-xs font-extrabold leading-none whitespace-nowrap'
-      : boundaryMarkerVisualLen <= 4.5
-      ? 'text-[10px] sm:text-[11.5px] font-extrabold leading-none whitespace-nowrap'
-      : boundaryMarkerVisualLen <= 5.5
-      ? 'text-[9px] sm:text-[11px] font-bold leading-none whitespace-nowrap'
-      : boundaryMarkerVisualLen <= 7.5
-      ? 'text-[8px] sm:text-[10.5px] font-bold leading-[1.08] whitespace-nowrap'
       : boundaryMarkerVisualLen <= 10.5
-      ? 'text-[8px] sm:text-[9.5px] font-bold leading-[1.08] break-all max-w-[58px] sm:max-w-[116px]'
-      : 'text-[7.5px] sm:text-[9px] font-bold leading-[1.05] break-all max-w-[62px] sm:max-w-[132px]';
+      ? 'text-[10px] sm:text-[10.5px] font-bold leading-none whitespace-nowrap'
+      : 'text-[9.5px] sm:text-[10px] font-bold leading-none whitespace-nowrap';
   const [decrementName, setDecrementName] = useState<boolean>(false);
 
   // Header [⋮] menu & Condition modal & Result display mode (基本操作-80, 94〜95)
@@ -488,6 +490,34 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
       preHashPointNameRef.current = trimmed;
     }
   }, [nextPointName]);
+  useEffect(() => {
+    const prevIds = prevObsIdsRef.current;
+    const latestObs = observations[0];
+    if (!latestObs) {
+      prevObsIdsRef.current = [];
+      return;
+    }
+    const prevFirstId = prevIds[0];
+    if (latestObs.id === prevFirstId) return;
+    const prevIdSet = new Set(prevIds);
+    const isUndo = prevIdSet.has(latestObs.id);
+    const isJobSwitch = prevFirstId !== undefined && !observations.some((o) => o.id === prevFirstId);
+    if (isUndo || isJobSwitch) {
+      prevObsIdsRef.current = observations.map((o) => o.id);
+      return;
+    }
+    const ptList = mapPointsOverride ?? points;
+    const targetPt = [...ptList].reverse().find((p) => p.name === latestObs.targetName) ?? null;
+    if (!targetPt) return;
+    prevObsIdsRef.current = observations.map((o) => o.id);
+    obsFocusSeqRef.current += 1;
+    setObsFocusReq({
+      seq: obsFocusSeqRef.current,
+      mode: 'point',
+      pointId: targetPt.id,
+      skipSelect: true,
+    });
+  }, [observations, points, mapPointsOverride]);
 
   // Special Observation (特殊観測: 測定のみ / オフセット / 2点オフセット / 3点オフセット / 距離方向個別 / ポール)
   const [showSpecialDrawer, setShowSpecialDrawer] = useState(false);
@@ -1955,16 +1985,16 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
 
   return (
     <div className="flex-1 min-h-0 h-full flex flex-col justify-between bg-[#F6F5F0] text-slate-900">
-      {/* Sub-Header Bar: Compact Prefix / Number / Code (Pattern-A Yellow & White) + Unified [≡] Menu */}
-      <div className="bg-[#FEFCE8] border-b border-[#EAB308] px-1.5 sm:px-2 py-1 flex items-center justify-between gap-1 shrink-0">
-        <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+      {/* Sub-Header Bar: Single-row compact Prefix / Number / Code / Boundary Marker + Unified [≡] Menu */}
+      <div className="bg-[#FEFCE8] border-b border-[#EAB308] px-1 sm:px-2 py-1 flex flex-nowrap items-center gap-0.5 sm:gap-1.5 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {onBackToMenu && (
             <button
               type="button"
               onClick={onBackToMenu}
               aria-label="メニューへ戻る"
               title="縦横断メニューへ戻る"
-              className="h-8 sm:h-9 px-1.5 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 text-slate-900 flex items-center justify-center gap-0.5 text-[11px] font-extrabold shrink-0 shadow-2xs"
+              className="h-8 sm:h-9 px-1 sm:px-1.5 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 text-slate-900 flex items-center justify-center gap-0.5 text-[11px] font-extrabold shrink-0 shadow-2xs"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">種別</span>
@@ -1975,7 +2005,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
             aria-label="点名接頭語"
             value={displayPrefix}
             onChange={(e) => handlePrefixSelect(e.target.value)}
-            className="appearance-none h-8 sm:h-9 min-w-[32px] sm:min-w-[38px] px-1 sm:px-1.5 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 font-mono text-xs sm:text-sm font-extrabold text-slate-950 text-center shrink-0 cursor-pointer shadow-2xs"
+            className="appearance-none h-8 sm:h-9 min-w-[28px] sm:min-w-[38px] px-0.5 sm:px-1.5 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 font-mono text-[11px] sm:text-sm font-extrabold text-slate-950 text-center shrink-0 cursor-pointer shadow-2xs"
           >
             {prefixChoices.map((p) => (
               <option key={p || '__none__'} value={p}>
@@ -1994,9 +2024,9 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
               type="button"
               onClick={() => stepNextPointName(-1)}
               aria-label="番号を1減らす"
-              className="w-7 sm:w-8 h-8 sm:h-9 bg-[#FEF9C3] hover:bg-[#FEF08A] border-r border-amber-300 flex items-center justify-center text-slate-900"
+              className="w-6 sm:w-8 h-8 sm:h-9 bg-[#FEF9C3] hover:bg-[#FEF08A] border-r border-amber-300 flex items-center justify-center text-slate-900"
             >
-              <Minus className="w-3.5 h-3.5" />
+              <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </button>
             <button
               type="button"
@@ -2010,77 +2040,83 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                   ? `点名「${nextPointName}」は既に登録されています (タップで変更)`
                   : 'クリックして点名・番号を入力'
               }
-              className={`min-w-[36px] sm:min-w-[46px] h-8 sm:h-9 px-1 sm:px-2 font-mono text-xs sm:text-sm font-extrabold text-center flex items-center justify-center gap-0.5 ${
+              className={`relative min-w-[30px] sm:min-w-[46px] h-8 sm:h-9 px-1 sm:px-2 font-mono text-[11px] sm:text-sm font-extrabold text-center flex items-center justify-center gap-0.5 ${
                 isCurrentNameDuplicate
                   ? 'bg-red-50 text-red-700 hover:bg-red-100'
                   : 'bg-white text-[#92400E] hover:bg-[#FEF9C3]/60'
               }`}
             >
-              <span>
+              <span className="whitespace-nowrap">
                 {displayNumStr
                   ? `${displayNumStr}${hasTrailingHash ? '#' : ''}`
                   : nextPointName}
               </span>
               {isCurrentNameDuplicate && (
-                <span className="px-1 py-0.5 rounded bg-red-600 text-white text-[8.5px] font-sans font-extrabold leading-none">
-                  重複
-                </span>
+                <>
+                  <span
+                    className="sm:hidden w-1.5 h-1.5 rounded-full bg-red-600 absolute top-0.5 right-0.5"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline px-1 py-0.5 rounded bg-red-600 text-white text-[8.5px] font-sans font-extrabold leading-none">
+                    重複
+                  </span>
+                </>
               )}
             </button>
             <button
               type="button"
               onClick={() => stepNextPointName(1)}
               aria-label="番号を1増やす"
-              className="w-7 sm:w-8 h-8 sm:h-9 bg-[#FEF9C3] hover:bg-[#FEF08A] border-l border-amber-300 flex items-center justify-center text-slate-900"
+              className="w-6 sm:w-8 h-8 sm:h-9 bg-[#FEF9C3] hover:bg-[#FEF08A] border-l border-amber-300 flex items-center justify-center text-slate-900"
             >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Inline Feature Code Selector + Prefix Link Button */}
-          <div className="flex items-center gap-1 min-w-0 flex-1 max-w-[116px] sm:max-w-[136px]">
-            <select
-              aria-label="点コード"
-              value={code}
-              onChange={(e) => handleCodeSelect(e.target.value)}
-              className="appearance-none h-8 sm:h-9 px-1.5 sm:px-2 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 text-[11.5px] sm:text-xs font-extrabold text-[#92400E] text-center min-w-[46px] flex-1 truncate cursor-pointer shadow-2xs"
-            >
-              {codeChoices.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowCodeLinkModal(true)}
-              aria-label="点コード・接頭語リンク設定"
-              title={
-                !linkCodePrefixEnabled
-                  ? '接頭語リンク: OFF (リンクしない)'
-                  : linkedPrefixForCode !== undefined
-                  ? `リンク中: ${code} → ${linkedPrefixForCode === '' ? '(無)' : linkedPrefixForCode}`
-                  : `${code}: リンクしない (タップで設定)`
-              }
-              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors shadow-2xs ${
-                !linkCodePrefixEnabled
-                  ? 'bg-slate-100 border-slate-300 text-slate-400 hover:bg-slate-200'
-                  : linkedPrefixForCode !== undefined
-                  ? 'bg-[#FEF9C3] border-[#CA8A04] text-[#92400E] hover:bg-[#FEF08A]'
-                  : 'bg-white border-amber-400 text-slate-500 hover:bg-[#FEF9C3]'
-              }`}
-            >
-              {linkCodePrefixEnabled ? (
-                <Link2 className="w-3.5 h-3.5" />
-              ) : (
-                <Unlink2 className="w-3.5 h-3.5" />
-              )}
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
         </div>
 
+        {/* Inline Feature Code Selector + Prefix Link Button */}
+        <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-1 sm:max-w-[136px]">
+          <select
+            aria-label="点コード"
+            value={code}
+            onChange={(e) => handleCodeSelect(e.target.value)}
+            className="appearance-none h-8 sm:h-9 px-1 sm:px-2 rounded-lg bg-white hover:bg-[#FEF9C3] border border-amber-400 text-[11px] sm:text-xs font-extrabold text-[#92400E] text-center min-w-0 flex-1 truncate cursor-pointer shadow-2xs"
+          >
+            {codeChoices.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowCodeLinkModal(true)}
+            aria-label="点コード・接頭語リンク設定"
+            title={
+              !linkCodePrefixEnabled
+                ? '接頭語リンク: OFF (リンクしない)'
+                : linkedPrefixForCode !== undefined
+                ? `リンク中: ${code} → ${linkedPrefixForCode === '' ? '(無)' : linkedPrefixForCode}`
+                : `${code}: リンクしない (タップで設定)`
+            }
+            className={`h-8 w-[26px] sm:h-9 sm:w-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors shadow-2xs ${
+              !linkCodePrefixEnabled
+                ? 'bg-slate-100 border-slate-300 text-slate-400 hover:bg-slate-200'
+                : linkedPrefixForCode !== undefined
+                ? 'bg-[#FEF9C3] border-[#CA8A04] text-[#92400E] hover:bg-[#FEF08A]'
+                : 'bg-white border-amber-400 text-slate-500 hover:bg-[#FEF9C3]'
+            }`}
+          >
+            {linkCodePrefixEnabled ? (
+              <Link2 className="w-3.5 h-3.5" />
+            ) : (
+              <Unlink2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
         {/* Inline Boundary Marker Selector (left of [≡] menu button) */}
-        <div className="relative shrink-0 min-w-0 max-w-[90px] sm:max-w-[164px]">
+        <div className="relative min-w-0 shrink max-w-[78px] sm:max-w-[164px] sm:shrink-0 sm:ml-auto">
           <button
             type="button"
             onClick={() => {
@@ -2090,7 +2126,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
             aria-label="境界標の種類"
             aria-expanded={showBoundaryMenu}
             title={resolvedBoundaryMarker ? `境界標: ${resolvedBoundaryMarker}` : '境界標の種類'}
-            className={`h-8 sm:h-9 px-1.5 sm:px-2 rounded-lg border flex items-center justify-center gap-0.5 sm:gap-1 max-w-full cursor-pointer shadow-2xs transition-colors ${
+            className={`h-8 sm:h-9 px-1.5 sm:px-2 rounded-lg border flex items-center justify-center gap-0.5 sm:gap-1 w-full max-w-full overflow-hidden cursor-pointer shadow-2xs transition-colors ${
               showBoundaryMenu
                 ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
                 : boundaryMarker
@@ -2098,7 +2134,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                 : 'bg-white hover:bg-[#FEF9C3] border-amber-400 text-slate-700'
             }`}
           >
-            <span className={`text-center ${boundaryMarkerTextClass}`}>
+            <span className={`min-w-0 text-center truncate ${boundaryMarkerTextClass}`}>
               {boundaryMarkerLabel}
             </span>
             <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-70 shrink-0" />
@@ -2176,7 +2212,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
             }}
             aria-label="メニュー"
             aria-expanded={showHeaderMenu}
-            className={`w-9 h-8 sm:w-10 sm:h-9 rounded-xl border-2 flex items-center justify-center transition-colors shadow-xs ${
+            className={`w-8 h-8 sm:w-10 sm:h-9 rounded-xl border-2 flex items-center justify-center transition-colors shadow-xs ${
               showHeaderMenu
                 ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
                 : 'bg-white hover:bg-[#FEF9C3] border-[#EAB308] text-slate-900'
@@ -2664,6 +2700,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
               showLineDrawTool={false}
               cadPalette={false}
               externalModeReq={mapModeReq}
+              focusRequest={obsFocusReq}
               onInteractionModeChange={setMapInteractionMode}
               showPointLabels={showPointLabels}
               onTogglePointLabels={() => setShowPointLabels((v) => !v)}
@@ -4087,13 +4124,10 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
         !showSpecialDrawer &&
         !(compactNumericLayout && viewMode === 'numeric') &&
         (Boolean(onShowTopNotice) || !(lastNotice && !obsResultModal)) && (
-        <div className="pointer-events-none absolute bottom-1.5 left-2 z-10 max-w-[calc(100%-96px)] bg-[#FEFCE8]/95 border border-amber-300 rounded-lg px-2 py-0.5 flex items-center gap-1.5 text-xs shadow-sm">
+        <div className="pointer-events-none absolute bottom-1.5 left-2 z-10 max-w-[calc(100%-148px)] bg-[#FEFCE8]/95 border border-amber-300 rounded-lg px-2 py-0.5 flex items-center gap-0.5 text-xs shadow-sm">
           <span className="text-[10px] font-bold text-[#92400E] shrink-0">直前:</span>
           <span className="font-mono font-extrabold text-slate-950 truncate">
             {latestUndo.pointName}
-          </span>
-          <span className="text-[10px] font-semibold text-slate-500 truncate">
-            ({latestUndo.code} · {latestUndo.timestamp})
           </span>
         </div>
       )}

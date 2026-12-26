@@ -694,8 +694,12 @@ class FtConnectTransport(
             val raw = data.get(k) ?: continue
             if (lower.contains("tilt") || lower.contains("level") || lower.contains("comp") || lower.contains("bubble")) {
                 when (raw) {
-                    is Boolean -> if (raw && (lower.contains("err") || lower.contains("out") || lower.contains("warn") || lower.contains("tilt"))) {
-                        target.put("tiltOutOfRange", true)
+                    is Boolean -> {
+                        if (raw && (lower.contains("err") || lower.contains("out") || lower.contains("warn") || lower.contains("tilt"))) {
+                            target.put("tiltOutOfRange", true)
+                        } else if (!raw && (lower.contains("ok") || lower.contains("valid") || lower.contains("good") || lower.contains("inrange"))) {
+                            target.put("tiltOutOfRange", true)
+                        }
                     }
                     is Number -> {
                         val d = raw.toDouble()

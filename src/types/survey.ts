@@ -149,6 +149,8 @@ export interface ServoSlewSpeeds {
   highVaDegS: number;
   stepHaDeg: number;
   stepVaDeg: number;
+  highStepHaDeg: number;
+  highStepVaDeg: number;
 }
 
 export const DEFAULT_SERVO_SLEW_SPEEDS: ServoSlewSpeeds = {
@@ -160,6 +162,8 @@ export const DEFAULT_SERVO_SLEW_SPEEDS: ServoSlewSpeeds = {
   highVaDegS: 25,
   stepHaDeg: 5,
   stepVaDeg: 5,
+  highStepHaDeg: 15,
+  highStepVaDeg: 10,
 };
 
 function clampSpeed(val: unknown, fallback: number, min: number, max: number): number {
@@ -184,6 +188,8 @@ export function normalizeServoSlewSpeeds(raw?: Partial<ServoSlewSpeeds>): ServoS
     highVaDegS: clampSpeed(raw?.highVaDegS, DEFAULT_SERVO_SLEW_SPEEDS.highVaDegS, 1, 90),
     stepHaDeg: clampStepAngle(raw?.stepHaDeg, DEFAULT_SERVO_SLEW_SPEEDS.stepHaDeg),
     stepVaDeg: clampStepAngle(raw?.stepVaDeg, DEFAULT_SERVO_SLEW_SPEEDS.stepVaDeg),
+    highStepHaDeg: clampStepAngle(raw?.highStepHaDeg, DEFAULT_SERVO_SLEW_SPEEDS.highStepHaDeg),
+    highStepVaDeg: clampStepAngle(raw?.highStepVaDeg, DEFAULT_SERVO_SLEW_SPEEDS.highStepVaDeg),
   };
 }
 
@@ -577,6 +583,7 @@ export interface S5Telemetry {
   pressureHpa: number;
   ppm: number;
   prismLocked: boolean;
+  silentLockRestoreUntil?: number;
   edmMode: EdmMode;
   trackingMode: TrackingMode;
   targetKind?: 'prism' | 'sheet' | 'nonprism';

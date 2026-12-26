@@ -1674,7 +1674,10 @@ export default function App() {
         searchJustFinished ||
         prismUnlockedAtRef.current === 0 ||
         now - prismUnlockedAtRef.current >= 300;
-      const prismCaught = prismCaughtRaw && longEnoughUnlock;
+      const isSilentRestore = Boolean(
+        t.silentLockRestoreUntil && now < t.silentLockRestoreUntil
+      );
+      const prismCaught = prismCaughtRaw && longEnoughUnlock && !isSilentRestore;
       if (prismCaught) {
         triggerPrismLockFeedback(curSound, 'プリズムをキャッチしました');
         showConnectionBanner('success', 'プリズムをキャッチしました！', '自動追尾ロック中');
@@ -1696,13 +1699,12 @@ export default function App() {
 
       if (tiltOver && (!prev.tiltError || now - prev.lastTiltWarnAt > 15000)) {
         prev.lastTiltWarnAt = now;
-        triggerConnectionFeedback(
-          curSound,
-          'error',
+        const tiltMsg =
           connectionModeRef.current === 'android_ftconnect'
             ? 'チルトが範囲外です。整準を確認してください'
-            : `チルトが設定範囲プラスマイナス${tolSec}秒を超えています`
-        );
+            : `チルトが設定範囲プラスマイナス${tolSec}秒を超えています`;
+        triggerConnectionFeedback(curSound, 'error', tiltMsg);
+        showConnectionBanner('error', 'チルトエラー（要整準）', tiltMsg);
       }
 
       if (t.s5Verified && Number.isFinite(t.batteryPct) && t.batteryPct > 0 && t.batteryPct <= 100) {
@@ -1911,7 +1913,9 @@ export default function App() {
   isObservingActiveRef.current = isObservingActive;
 
   const activeObsLabel = isStakeTrkContinuous
-    ? '連続測距（杭打ち誘導）'
+    ? activeTab === 'setup'
+      ? '連続測距（距離誘導）'
+      : '連続測距（杭打ち誘導）'
     : telemetry.isSearching
     ? 'プリズムサーチ'
     : setupObsBusy
@@ -2398,7 +2402,7 @@ export default function App() {
   // (In Stakeout TRK continuous mode, StakeoutPanel drives distance-proportional cadence instead)
   useEffect(() => {
     if (!telemetry.isMeasuring) return;
-    if (activeTab === 'stakeout' && isStakeTrkContinuous) return;
+    if ((activeTab === 'stakeout' || activeTab === 'setup') && isStakeTrkContinuous) return;
     if ((settings.sound.measuringTone ?? 'beep') === 'none') return;
     playMeasuringBeep(settings.sound);
     const id = window.setInterval(() => {
@@ -3210,15 +3214,7 @@ export default function App() {
       void drv.setTrackingMode(m, true).then((ok) => {
         const curSound = settingsRef.current.sound;
         if (ok) {
-          triggerConnectionFeedback(
-            curSound,
-            'info',
-            m === 'MANUAL'
-              ? '手動視準に切り替えました'
-              : m === 'FINELOCK'
-              ? 'ファインロックに切り替えました'
-              : '自動追尾に切り替えました'
-          );
+          playUiBeep(curSound);
         } else {
           triggerConnectionFeedback(curSound, 'error', '追尾モードの切替に失敗しました');
         }
@@ -3235,7 +3231,7 @@ export default function App() {
     const ok = await driverRef.current?.releaseAutoTracking();
     if (!options?.silent) {
       if (ok) {
-        triggerConnectionFeedback(settings.sound, 'info', '自動追尾を解除しました（手動視準）');
+        playUiBeep(settings.sound);
       } else {
         triggerConnectionFeedback(settings.sound, 'error', '自動追尾の解除に失敗しました');
       }
@@ -5068,11 +5064,15 @@ export default function App() {
         return false;
       }
       const targetHaRad = normalizeRad(azimuthRad - job.station.backsightZeroOffsetRad);
-      const reqVd = pt.z + ht - (job.station.stationZ + job.station.hi);
-      const groundHd = hd / (job.scaleFactor > 0 ? job.scaleFactor : 1);
-      const targetVaRad = normalizeRad(Math.atan2(groundHd, reqVd));
+      const curTel = driverRef.current?.getTelemetry();
+      const curF1Va = curTel
+        ? curTel.face === 1
+          ? curTel.vaRad
+          : normalizeRad(Math.PI * 2 - curTel.vaRad)
+        : Math.PI / 2;
       playUiBeep(settings.sound);
-      const ok = (await driverRef.current?.turnToAngles(targetHaRad, targetVaRad)) ?? false;
+      const ok =
+        (await driverRef.current?.turnToAngles(targetHaRad, curF1Va, {keepVa: true})) ?? false;
       if (!ok) {
         playErrorBeep(settings.sound);
       }
@@ -5082,10 +5082,7 @@ export default function App() {
       job.station.stationX,
       job.station.stationY,
       job.station.stationZ,
-      job.station.hi,
       job.station.backsightZeroOffsetRad,
-      job.scaleFactor,
-      ht,
       settings.sound,
     ]
   );
@@ -5433,9 +5430,9 @@ export default function App() {
           (pinSettingsHintOpen &&
             TrimbleS5Driver.isAndroidNative() &&
             !isScreenPinned) ||
-          (activeTab !== 'plane_table' &&
-            (tiltErrorActive || telemetry.lastWarning))) && (
-          <div className="pointer-events-none absolute top-0 left-0 right-0 z-40 flex flex-col pt-safe">
+          (tiltErrorActive ||
+            (activeTab !== 'plane_table' && telemetry.lastWarning))) && (
+          <div className="pointer-events-none absolute top-0 left-0 right-0 z-[60] flex flex-col pt-safe">
             {/* Automatic Offline Map Download Banner (on SIMA / Coordinate Import) */}
             {importTileDl && (
               <div
@@ -5561,7 +5558,7 @@ export default function App() {
             )}
 
             {/* Global Tilt / Level Error Alert Banner (both FTConnect & Direct SLIP) */}
-            {activeTab !== 'plane_table' && tiltErrorActive && (
+            {tiltErrorActive && (
               <div
                 role="alert"
                 className="pointer-events-auto bg-red-600/95 text-white px-3 py-2 border-b border-red-800 flex items-center justify-between gap-2 text-xs font-extrabold shadow-md"
@@ -6327,7 +6324,9 @@ export default function App() {
                 lines: [...prev.lines, {...line, id: `ln_${Date.now()}`}],
               }))
             }
-            onTurnToTarget={(ha, va) => driverRef.current?.turnToAngles(ha, va)}
+            onTurnToTarget={(ha, va) =>
+              driverRef.current?.turnToAngles(ha, va, {keepVa: true})
+            }
             onTurnToPoint={handleTurnToPoint}
             observations={job.observations}
             onMoveSimPrism={(x, y, z) => driverRef.current?.moveSimPrism(x, y, z)}
@@ -7296,6 +7295,9 @@ export default function App() {
             soundSettings={settings.sound}
             onMeasureSingle={handleMeasureSingle}
             onCancelMeasure={handleCancelMeasure}
+            onStartTrkContinuous={handleStartTrkContinuous}
+            onStopTrkContinuous={handleStopTrkContinuous}
+            onContinuousChange={setIsStakeTrkContinuous}
             obsAbortSeq={obsAbortSeq}
             onObservingChange={setSetupObsBusy}
             onApplyStation={(setup: StationSetup) => handleStationSetupApplied(setup, 'origin')}
@@ -7342,7 +7344,9 @@ export default function App() {
                 : '観測画面へ戻る'
             }
             onMoveSimPrism={(x, y, z) => driverRef.current?.moveSimPrism(x, y, z)}
-            onTurnToAngles={(ha, va) => driverRef.current?.turnToAngles(ha, va)}
+            onTurnToAngles={(ha, va) =>
+              driverRef.current?.turnToAngles(ha, va, {keepVa: true})
+            }
             onTurnToPoint={handleTurnToPoint}
             gisLayers={gisLayers}
             gisMaxDisplaySpanM={settings.gisMaxDisplaySpanM ?? 2500}

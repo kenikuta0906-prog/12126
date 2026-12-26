@@ -234,28 +234,36 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
             val eastTop: Float
             val northTop: Float
+            val upTop: Float
             when (displayRotation) {
                 Surface.ROTATION_90 -> {
                     eastTop = compassRotMatrix[0]
                     northTop = compassRotMatrix[3]
+                    upTop = compassRotMatrix[6]
                 }
                 Surface.ROTATION_180 -> {
                     eastTop = -compassRotMatrix[1]
                     northTop = -compassRotMatrix[4]
+                    upTop = -compassRotMatrix[7]
                 }
                 Surface.ROTATION_270 -> {
                     eastTop = -compassRotMatrix[0]
                     northTop = -compassRotMatrix[3]
+                    upTop = -compassRotMatrix[6]
                 }
                 else -> {
                     eastTop = compassRotMatrix[1]
                     northTop = compassRotMatrix[4]
+                    upTop = compassRotMatrix[7]
                 }
             }
             val eastBack = -compassRotMatrix[2]
             val northBack = -compassRotMatrix[5]
-            val east = (eastTop + eastBack).toDouble()
-            val north = (northTop + northBack).toDouble()
+            // When the screen top edge tilts below horizontal (upTop < 0), the back camera (-Z)
+            // points backward toward the operator rather than toward the TS — use top edge only.
+            val backWeight = if (upTop <= 0f) 0.0 else upTop.toDouble().coerceIn(0.0, 1.0)
+            val east = eastTop.toDouble() + eastBack.toDouble() * backWeight
+            val north = northTop.toDouble() + northBack.toDouble() * backWeight
             if (hypot(east, north) < 1e-4) return
             val deg = ((Math.toDegrees(atan2(east, north)) % 360.0) + 360.0) % 360.0
             lastCompassHeadingDeg = deg
@@ -1075,6 +1083,17 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun unpairBluetoothDevice(address: String): Boolean {
+            return runCatching {
+                val target = btTransport.getBondedDevices().firstOrNull {
+                    it.address.equals(address, ignoreCase = true)
+                } ?: return@runCatching false
+                val method = target.javaClass.getMethod("removeBond")
+                (method.invoke(target) as? Boolean) ?: true
+            }.getOrDefault(false)
         }
 
         @JavascriptInterface

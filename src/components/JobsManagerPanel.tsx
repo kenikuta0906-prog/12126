@@ -273,11 +273,11 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
 
             {/* Scale Factor Mode Choice: 手動入力 / 自動計算 */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                <span className="text-[11px] font-extrabold text-slate-800 whitespace-nowrap">
                   現場の縮尺係数
                 </span>
-                <span className="text-[10.5px] font-mono font-bold text-[#92400E] tabular-nums">
+                <span className="text-[10.5px] font-mono font-bold text-[#92400E] tabular-nums whitespace-nowrap">
                   設定値:{' '}
                   {sfMode === 'auto'
                     ? autoCalcResult.combinedFactor.toFixed(6)
@@ -312,26 +312,26 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
 
               {sfMode === 'manual' ? (
                 <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <input
                       type="number"
                       step="0.000001"
                       value={newScaleFactor}
                       onChange={(e) => setNewScaleFactor(e.target.value)}
                       aria-label="縮尺係数"
-                      className="flex-1 h-10 px-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono tabular-nums font-bold text-sm sm:text-xs text-right"
+                      className="flex-1 min-w-0 w-0 h-10 px-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono tabular-nums font-bold text-sm sm:text-xs text-right"
                     />
                     <button
                       type="button"
                       onClick={() => setNewScaleFactor('1.0')}
-                      className="h-10 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-mono font-bold text-[11px] text-slate-700"
+                      className="h-10 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-mono font-bold text-[11px] text-slate-700 shrink-0 whitespace-nowrap"
                     >
                       1.0
                     </button>
                     <button
                       type="button"
                       onClick={() => setNewScaleFactor('0.9999')}
-                      className="h-10 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-mono font-bold text-[11px] text-slate-700"
+                      className="h-10 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-mono font-bold text-[11px] text-slate-700 shrink-0 whitespace-nowrap"
                     >
                       0.9999
                     </button>
@@ -339,12 +339,12 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     <button
                       type="button"
                       disabled={gpsBusy}
                       onClick={handleFetchGpsForAuto}
-                      className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[#FEF9C3] hover:bg-[#FEF08A] border border-[#CA8A04] text-slate-950 font-extrabold text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      className="flex-1 min-w-[140px] min-h-[36px] px-2.5 rounded-lg bg-[#FEF9C3] hover:bg-[#FEF08A] border border-[#CA8A04] text-slate-950 font-extrabold text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                     >
                       <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                       <span>{gpsBusy ? 'GPS取得中...' : 'GPS現在地から自動計算'}</span>
@@ -356,7 +356,7 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
                         setAutoRefY('0');
                         setGpsStatusMsg(null);
                       }}
-                      className="min-h-[36px] px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px]"
+                      className="min-h-[36px] px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px] shrink-0 whitespace-nowrap"
                     >
                       系原点 (X=0,Y=0)
                     </button>
@@ -488,7 +488,7 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
                 </select>
               </div>
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <label className="block text-[11px] font-bold text-slate-600">縮尺係数</label>
                   <button
                     type="button"
@@ -509,18 +509,18 @@ export const JobsManagerPanel: React.FC<JobsManagerPanelProps> = ({
                       ).combinedFactor;
                       setEditScaleFactor(String(autoSf));
                     }}
-                    className="text-[11px] font-bold text-[#B45309] hover:underline"
+                    className="text-[11px] font-bold text-[#B45309] hover:underline whitespace-nowrap"
                   >
                     位置・標高から自動算出
                   </button>
                 </div>
-                <div className="grid grid-cols-[1fr_92px] gap-1.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_92px] gap-1.5">
                   <input
                     type="number"
                     step="0.000001"
                     value={editScaleFactor}
                     onChange={(e) => setEditScaleFactor(e.target.value)}
-                    className="w-full h-10 px-2.5 rounded border border-slate-300 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold text-sm sm:text-xs"
+                    className="w-full min-w-0 h-10 px-2.5 rounded border border-slate-300 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold text-sm sm:text-xs"
                   />
                   <div className="flex items-center gap-1 px-2 rounded border border-slate-300 bg-slate-50 h-10">
                     <span className="text-[10px] font-bold text-slate-500 shrink-0">H</span>

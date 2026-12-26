@@ -28,12 +28,12 @@ export function isTiltExceeded(
   if (telemetry.tiltOutOfRange || telemetry.compensatorStatus === 0x01) {
     return true;
   }
-  if (connectionMode === 'android_ftconnect') {
+  const x = Number.isFinite(telemetry.tiltXSec) ? telemetry.tiltXSec : 0;
+  const y = Number.isFinite(telemetry.tiltYSec) ? telemetry.tiltYSec : 0;
+  if (connectionMode === 'android_ftconnect' && Math.abs(x) <= 0.01 && Math.abs(y) <= 0.01) {
     return false;
   }
   const limit = Math.max(1, Number.isFinite(tiltToleranceSec) ? tiltToleranceSec : FINE_TOLERANCE_SEC);
-  const x = Number.isFinite(telemetry.tiltXSec) ? telemetry.tiltXSec : 0;
-  const y = Number.isFinite(telemetry.tiltYSec) ? telemetry.tiltYSec : 0;
   return Math.hypot(x, y) > limit;
 }
 

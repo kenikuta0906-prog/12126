@@ -348,6 +348,15 @@ export function playSuccessBeep(sound?: SoundSettings, force = false) {
   playTone(1318.51, 0.16, 0.09, 0.1, vol, 'triangle');
 }
 
+export function playObserveRecordBeep(sound?: SoundSettings, force = false) {
+  vibrateDevice([45, 30, 45, 30, 80], sound, force);
+  if (!force && sound && sound.measureSuccess === 'none') return;
+  const vol = getBeepVolumePct(sound);
+  playTone(783.99, 0.075, 0.08, 0, vol, 'sine');
+  playTone(1046.5, 0.075, 0.085, 0.08, vol, 'sine');
+  playTone(1567.98, 0.2, 0.1, 0.16, vol, 'sine');
+}
+
 export function playErrorBeep(sound?: SoundSettings, force = false) {
   vibrateDevice([85, 45, 85, 45, 110], sound, force);
   if (!force && sound && sound.errorAlert === 'none') return;
@@ -793,14 +802,14 @@ export function speakJa(
 export function triggerObserveFeedback(sound: SoundSettings, pointName: string) {
   const beepVol = getBeepVolumePct(sound);
   if (sound.measureSuccess === 'beep') {
-    playSuccessBeep(sound);
+    playObserveRecordBeep(sound);
   } else {
-    vibrateDevice([40, 35, 65], sound);
+    vibrateDevice([45, 30, 45, 30, 80], sound);
   }
   if (sound.observeRecordGuide === 'voice') {
     speakJa(`${pointName}、記録しました`, sound);
   } else if (sound.observeRecordGuide === 'beep') {
-    playTone(1567.98, 0.14, 0.075, 0.22, beepVol, 'triangle');
+    playTone(1567.98, 0.14, 0.075, 0.28, beepVol, 'sine');
   }
 }
 
@@ -883,14 +892,10 @@ export function triggerConnectionFeedback(
 
 export function triggerPrismLockFeedback(
   sound: SoundSettings,
-  phrase = 'プリズムをキャッチしました'
+  _phrase = 'プリズムをキャッチしました'
 ) {
-  const mode = sound.connectionGuide ?? 'voice';
   playPrismLockBeep(sound);
   vibrateDevice([70, 45, 110], sound);
-  if (mode === 'voice') {
-    speakJa(phrase, sound);
-  }
 }
 
 export interface SoundEffectPreviewItem {

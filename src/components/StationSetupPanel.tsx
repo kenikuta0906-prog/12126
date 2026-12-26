@@ -77,6 +77,9 @@ interface StationSetupPanelProps {
   soundSettings?: SoundSettings;
   onMeasureSingle: () => Promise<S5Telemetry>;
   onCancelMeasure?: () => void;
+  onStartTrkContinuous?: (onShot: (t: S5Telemetry) => void) => Promise<void>;
+  onStopTrkContinuous?: () => Promise<void>;
+  onContinuousChange?: (active: boolean) => void;
   onApplyStation: (setup: StationSetup) => void;
   onApplyHorizontalZero?: (currentDisplayedF1Ha: number) => void;
   onReturnToObserve?: () => void;
@@ -153,6 +156,13 @@ function saveNumericHistory(key: string, list: number[]) {
   }
 }
 
+function fmtErrMmAndM(mm: number, signed = false): string {
+  const safe = Number.isFinite(mm) ? mm : 0;
+  const sign = signed ? (safe > 0 ? '+' : safe < 0 ? '-' : '') : safe < 0 ? '-' : '';
+  const absMm = Math.abs(safe);
+  return `${sign}${absMm.toFixed(1)} mm (${sign}${(absMm / 1000).toFixed(3)} m)`;
+}
+
 function buildDefaultResectionPointName(existingPoints: SurveyPoint[]): string {
   const now = new Date();
   const base = `FS-${now.getHours()}${String(now.getMinutes()).padStart(2, '0')}`;
@@ -188,6 +198,9 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
   soundSettings,
   onMeasureSingle,
   onCancelMeasure,
+  onStartTrkContinuous,
+  onStopTrkContinuous,
+  onContinuousChange,
   onApplyStation,
   onApplyHorizontalZero,
   onReturnToObserve,
@@ -294,14 +307,99 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
   const [pendingResult, setPendingResult] = useState<PendingSetupResult | null>(null);
   const [backsightShotPhase, setBacksightShotPhase] = useState<null | 1 | 2>(null);
   const [isObservingLocal, setIsObservingLocal] = useState(false);
+  const [distGuideActive, setDistGuideActive] = useState(false);
+  const [distGuideShot, setDistGuideShot] = useState<S5Telemetry | null>(null);
+  const [distGuideError, setDistGuideError] = useState<string | null>(null);
+  const distGuideActiveRef = useRef(false);
+  distGuideActiveRef.current = distGuideActive;
+  const onStartTrkContinuousRef = useRef(onStartTrkContinuous);
+  onStartTrkContinuousRef.current = onStartTrkContinuous;
+  const onStopTrkContinuousRef = useRef(onStopTrkContinuous);
+  onStopTrkContinuousRef.current = onStopTrkContinuous;
+
+  const stopDistGuide = async () => {
+    if (!distGuideActiveRef.current) return;
+    distGuideActiveRef.current = false;
+    setDistGuideActive(false);
+    try {
+      await onStopTrkContinuousRef.current?.();
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleDistGuide = async () => {
+    if (distGuideActiveRef.current) {
+      await stopDistGuide();
+      setBsNotice('距離誘導を停止しました');
+      return;
+    }
+    const startFn = onStartTrkContinuousRef.current;
+    if (!startFn) {
+      setDistGuideError('連続測距が利用できません');
+      return;
+    }
+    commitAtmosphere();
+    setDistGuideError(null);
+    setDistGuideShot(null);
+    setDistGuideActive(true);
+    distGuideActiveRef.current = true;
+    try {
+      await startFn((shot) => {
+        if (!distGuideActiveRef.current) return;
+        if (Number.isFinite(shot.sd) && shot.sd > 0.001) {
+          setDistGuideShot(shot);
+          setDistGuideError(null);
+        } else if (
+          shot.lastMeasureError &&
+          !shot.lastMeasureError.includes('中止') &&
+          !shot.lastMeasureError.includes('停止')
+        ) {
+          setDistGuideError(shot.lastMeasureError);
+        }
+      });
+      if (distGuideActiveRef.current) {
+        distGuideActiveRef.current = false;
+        setDistGuideActive(false);
+        setDistGuideError('プリズムを捕捉できなかったため距離誘導を停止しました');
+      }
+    } catch (err) {
+      if (distGuideActiveRef.current) {
+        distGuideActiveRef.current = false;
+        setDistGuideActive(false);
+        setDistGuideError(`距離誘導エラー: ${(err as Error).message}`);
+      }
+    }
+  };
+
   const bsCancelRef = useRef(false);
   const onObservingChangeRef = useRef(onObservingChange);
   onObservingChangeRef.current = onObservingChange;
+  const onContinuousChangeRef = useRef(onContinuousChange);
+  onContinuousChangeRef.current = onContinuousChange;
+  useEffect(() => {
+    onContinuousChangeRef.current?.(distGuideActive);
+  }, [distGuideActive]);
+  useEffect(() => {
+    if (distGuideActiveRef.current) {
+      void stopDistGuide();
+    }
+  }, [method]);
+  useEffect(() => {
+    return () => {
+      onContinuousChangeRef.current?.(false);
+      if (distGuideActiveRef.current) {
+        distGuideActiveRef.current = false;
+        void onStopTrkContinuousRef.current?.();
+      }
+    };
+  }, []);
   useEffect(() => {
     if (!obsAbortSeq) return;
     bsCancelRef.current = true;
     setBacksightShotPhase(null);
     setIsObservingLocal(false);
+    void stopDistGuide();
   }, [obsAbortSeq]);
   useEffect(() => {
     onObservingChangeRef.current?.(isObservingLocal || backsightShotPhase !== null);
@@ -523,6 +621,9 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
 
   const handleObserveBacksight = async () => {
     if (!stPt || !bsPt || !bsCalc) return;
+    if (distGuideActiveRef.current) {
+      await stopDistGuide();
+    }
     commitAtmosphere();
     bsCancelRef.current = false;
     setIsObservingLocal(true);
@@ -746,7 +847,7 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
           }）`,
       detail: pendingResult.isManual
         ? `HD ${fmtDist(pendingResult.measHd ?? 0)}m · X ${fmtCoord(pendingResult.setup.stationX)} · Y ${fmtCoord(pendingResult.setup.stationY)}`
-        : `水平較差 ${pendingResult.dHdMm.toFixed(1)}mm`,
+        : `水平較差 ${fmtErrMmAndM(pendingResult.dHdMm)}`,
     });
     setPendingResult(null);
   };
@@ -830,6 +931,9 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
     const inputHi = hiUnset ? 0 : Number.isFinite(rawHi) ? rawHi : 1.5;
     const bsHt = bsHtUnset ? 0 : parseFloat(bsHtInput) || 0;
     const stLabel = manualName.trim() || 'ST-1';
+    if (distGuideActiveRef.current) {
+      await stopDistGuide();
+    }
     commitAtmosphere();
 
     bsCancelRef.current = false;
@@ -1000,6 +1104,9 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
   const handleAddResectionPoint = async () => {
     const pt = points.find((p) => p.id === resectionTargetId);
     if (!pt) return;
+    if (distGuideActiveRef.current) {
+      await stopDistGuide();
+    }
     commitAtmosphere();
     bsCancelRef.current = false;
     setIsObservingLocal(true);
@@ -1156,7 +1263,7 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
     setBsNotice(null);
     setSetupCompletion({
       title: `器械設置完了（後方交会 ${fsName} · ${resectionObs.length}点${registeredCoord ? ' · 座標登録済' : ''}）`,
-      detail: `平面RMS ${(effectiveSol.rmsXY * 1000).toFixed(1)}mm · X ${fmtCoord(regX)} · Y ${fmtCoord(regY)}`,
+      detail: `平面RMS ${fmtErrMmAndM(effectiveSol.rmsXY * 1000)} · X ${fmtCoord(regX)} · Y ${fmtCoord(regY)}`,
     });
   };
 
@@ -1814,6 +1921,115 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                 </label>
               </div>
 
+              {(distGuideActive || distGuideShot || distGuideError) && (() => {
+                const liveF1Ha = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.haRad
+                    : normalizeRad(distGuideShot.haRad - Math.PI)
+                  : null;
+                const liveF1Va = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.vaRad
+                    : normalizeRad(Math.PI * 2 - distGuideShot.vaRad)
+                  : null;
+                const livePolar =
+                  distGuideShot && liveF1Ha !== null && liveF1Va !== null && distGuideShot.sd > 0.001
+                    ? calcPointFromPolar({
+                        stationX: 0,
+                        stationY: 0,
+                        stationZ: 0,
+                        hi: 0,
+                        ht: 0,
+                        haRad: liveF1Ha,
+                        vaRad: liveF1Va,
+                        sd: distGuideShot.sd,
+                        zeroOffsetRad: 0,
+                        scaleFactor,
+                        prismConstMm,
+                        ppm: currentPpm,
+                        face: 1,
+                        curvatureRefraction,
+                      })
+                    : null;
+                const liveDiffMm =
+                  livePolar && bsCalc ? (livePolar.hd - bsCalc.hd) * 1000 : null;
+                const withinGuideTol =
+                  liveDiffMm !== null ? Math.abs(liveDiffMm) <= backsightToleranceMm : null;
+                return (
+                  <div
+                    className={`rounded-xl border px-2.5 py-2 space-y-1 text-[11px] font-mono tabular-nums ${
+                      distGuideActive
+                        ? 'bg-sky-50 border-sky-400'
+                        : 'bg-slate-50 border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-sans">
+                      <span className="font-extrabold text-sky-900">
+                        {distGuideActive ? '距離誘導中 (リアルタイム)' : '直近の距離誘導値'}
+                      </span>
+                      {distGuideActive && (
+                        <button
+                          type="button"
+                          onClick={() => void stopDistGuide()}
+                          className="px-1.5 py-0.5 rounded bg-white border border-sky-300 text-[10px] font-bold text-sky-900"
+                        >
+                          停止
+                        </button>
+                      )}
+                    </div>
+                    {distGuideError && (
+                      <div className="font-sans text-[10.5px] font-bold text-amber-800">
+                        {distGuideError}
+                      </div>
+                    )}
+                    {livePolar && distGuideShot ? (
+                      <>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                            <div className="font-sans text-[9.5px] font-bold text-slate-500">
+                              実測 HD (水平距離)
+                            </div>
+                            <div className="text-sm font-black text-slate-950">
+                              {fmtDist(livePolar.hd)} m
+                            </div>
+                          </div>
+                          <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                            <div className="font-sans text-[9.5px] font-bold text-slate-500">
+                              斜距離 SD
+                            </div>
+                            <div className="text-sm font-black text-[#B45309]">
+                              {fmtDist(distGuideShot.sd)} m
+                            </div>
+                          </div>
+                        </div>
+                        {liveDiffMm !== null && bsCalc && (
+                          <div className="flex flex-wrap items-center justify-between gap-1 bg-white rounded-lg border border-slate-200 px-2 py-1">
+                            <span className="font-sans text-[10px] font-bold text-slate-600">
+                              設計HD {fmtDist(bsCalc.hd)} m / 差
+                            </span>
+                            <span
+                              className={`font-black ${
+                                withinGuideTol ? 'text-emerald-700' : 'text-red-600'
+                              }`}
+                            >
+                              {fmtErrMmAndM(liveDiffMm, true)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between text-[10px] text-slate-600">
+                          <span>HA {formatDMS(liveF1Ha ?? 0)}</span>
+                          <span>VA {formatDMS(liveF1Va ?? 0)}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="font-sans text-[11px] font-bold text-sky-800 py-0.5">
+                        プリズムの距離データを受信待機中...
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="flex items-center gap-1.5">
                 {isSimulator && bsPt && (
                   <button
@@ -1843,15 +2059,40 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                     </span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={handleObserveBacksight}
-                    disabled={!bsCalc}
-                    className="flex-1 min-h-[38px] sm:min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] disabled:opacity-50 text-slate-950 text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <Compass className="w-5 h-5" />
-                    <span>観 測</span>
-                  </button>
+                  <>
+                    {onStartTrkContinuous && (
+                      <button
+                        type="button"
+                        onClick={() => void toggleDistGuide()}
+                        className={`min-h-[38px] sm:min-h-[44px] px-3 rounded-xl border text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap shadow-sm ${
+                          distGuideActive
+                            ? 'bg-red-600 hover:bg-red-700 border-red-800 text-white'
+                            : 'bg-sky-600 hover:bg-sky-700 border-sky-800 text-white'
+                        }`}
+                      >
+                        {distGuideActive ? (
+                          <>
+                            <X className="w-4 h-4" />
+                            <span>誘導停止</span>
+                          </>
+                        ) : (
+                          <>
+                            <Navigation className="w-4 h-4" />
+                            <span>距離誘導</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleObserveBacksight}
+                      disabled={!bsCalc}
+                      className="flex-1 min-h-[38px] sm:min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] disabled:opacity-50 text-slate-950 text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Compass className="w-5 h-5" />
+                      <span>観 測</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1948,6 +2189,72 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                 </div>
               </div>
 
+              {(distGuideActive || distGuideShot || distGuideError) && (() => {
+                const liveF1Ha = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.haRad
+                    : normalizeRad(distGuideShot.haRad - Math.PI)
+                  : null;
+                const liveF1Va = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.vaRad
+                    : normalizeRad(Math.PI * 2 - distGuideShot.vaRad)
+                  : null;
+                const livePolar =
+                  distGuideShot && liveF1Ha !== null && liveF1Va !== null && distGuideShot.sd > 0.001
+                    ? calcPointFromPolar({
+                        stationX: 0,
+                        stationY: 0,
+                        stationZ: 0,
+                        hi: 0,
+                        ht: 0,
+                        haRad: liveF1Ha,
+                        vaRad: liveF1Va,
+                        sd: distGuideShot.sd,
+                        zeroOffsetRad: 0,
+                        scaleFactor,
+                        prismConstMm,
+                        ppm: currentPpm,
+                        face: 1,
+                        curvatureRefraction,
+                      })
+                    : null;
+                return (
+                  <div
+                    className={`rounded-xl border px-2.5 py-2 space-y-1 text-[11px] font-mono tabular-nums ${
+                      distGuideActive ? 'bg-sky-50 border-sky-400' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-sans">
+                      <span className="font-extrabold text-sky-900">
+                        {distGuideActive ? '距離誘導中 (リアルタイム)' : '直近の距離誘導値'}
+                      </span>
+                    </div>
+                    {distGuideError && (
+                      <div className="font-sans text-[10.5px] font-bold text-amber-800">
+                        {distGuideError}
+                      </div>
+                    )}
+                    {livePolar && distGuideShot ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                          <div className="font-sans text-[9.5px] font-bold text-slate-500">実測 HD</div>
+                          <div className="text-sm font-black text-slate-950">{fmtDist(livePolar.hd)} m</div>
+                        </div>
+                        <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                          <div className="font-sans text-[9.5px] font-bold text-slate-500">斜距離 SD</div>
+                          <div className="text-sm font-black text-[#B45309]">{fmtDist(distGuideShot.sd)} m</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="font-sans text-[11px] font-bold text-sky-800">
+                        距離データ受信待機中...
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {telemetry.isMeasuring ? (
                 <button
                   type="button"
@@ -1958,14 +2265,30 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                   <span>観測中止</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleAddResectionPoint}
-                  className="w-full min-h-[40px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] text-slate-950 font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>選択既知点を観測追加</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {onStartTrkContinuous && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleDistGuide()}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap ${
+                        distGuideActive
+                          ? 'bg-red-600 hover:bg-red-700 border-red-800 text-white'
+                          : 'bg-sky-600 hover:bg-sky-700 border-sky-800 text-white'
+                      }`}
+                    >
+                      {distGuideActive ? <X className="w-4 h-4" /> : <Navigation className="w-4 h-4" />}
+                      <span>{distGuideActive ? '誘導停止' : '距離誘導'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleAddResectionPoint}
+                    className="flex-1 min-h-[40px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] text-slate-950 font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>選択既知点を観測追加</span>
+                  </button>
+                </div>
               )}
 
               {resectionObs.length > 0 && (
@@ -2006,8 +2329,8 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                     X {fmtCoord(resectionSolution.stationX)} · Y{' '}
                     {fmtCoord(resectionSolution.stationY)}
                   </div>
-                  <div className="font-mono text-slate-600 flex justify-between">
-                    <span>平面RMS {(resectionSolution.rmsXY * 1000).toFixed(1)} mm</span>
+                  <div className="font-mono text-slate-600 flex flex-wrap justify-between gap-1">
+                    <span>平面RMS {fmtErrMmAndM(resectionSolution.rmsXY * 1000)}</span>
                     <span
                       className={
                         resectionSolution.rmsXY * 1000 > backsightToleranceMm
@@ -2190,6 +2513,69 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                   </span>
                 </label>
               </div>
+              {(distGuideActive || distGuideShot || distGuideError) && (() => {
+                const liveF1Ha = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.haRad
+                    : normalizeRad(distGuideShot.haRad - Math.PI)
+                  : null;
+                const liveF1Va = distGuideShot
+                  ? distGuideShot.face === 1
+                    ? distGuideShot.vaRad
+                    : normalizeRad(Math.PI * 2 - distGuideShot.vaRad)
+                  : null;
+                const livePolar =
+                  distGuideShot && liveF1Ha !== null && liveF1Va !== null && distGuideShot.sd > 0.001
+                    ? calcPointFromPolar({
+                        stationX: 0,
+                        stationY: 0,
+                        stationZ: 0,
+                        hi: 0,
+                        ht: 0,
+                        haRad: liveF1Ha,
+                        vaRad: liveF1Va,
+                        sd: distGuideShot.sd,
+                        zeroOffsetRad: 0,
+                        scaleFactor,
+                        prismConstMm,
+                        ppm: currentPpm,
+                        face: 1,
+                        curvatureRefraction,
+                      })
+                    : null;
+                return (
+                  <div
+                    className={`rounded-xl border px-2.5 py-2 space-y-1 text-[11px] font-mono tabular-nums ${
+                      distGuideActive ? 'bg-sky-50 border-sky-400' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  >
+                    <div className="font-sans font-extrabold text-sky-900">
+                      {distGuideActive ? '距離誘導中 (リアルタイム)' : '直近の距離誘導値'}
+                    </div>
+                    {distGuideError && (
+                      <div className="font-sans text-[10.5px] font-bold text-amber-800">
+                        {distGuideError}
+                      </div>
+                    )}
+                    {livePolar && distGuideShot ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                          <div className="font-sans text-[9.5px] font-bold text-slate-500">実測 HD</div>
+                          <div className="text-sm font-black text-slate-950">{fmtDist(livePolar.hd)} m</div>
+                        </div>
+                        <div className="bg-white rounded-lg border border-slate-200 px-2 py-1">
+                          <div className="font-sans text-[9.5px] font-bold text-slate-500">斜距離 SD</div>
+                          <div className="text-sm font-black text-[#B45309]">{fmtDist(distGuideShot.sd)} m</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="font-sans text-[11px] font-bold text-sky-800">
+                        距離データ受信待機中...
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex items-center gap-1.5">
                 {telemetry.isMeasuring || backsightShotPhase !== null ? (
                   <button
@@ -2209,6 +2595,20 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                   </button>
                 ) : (
                   <>
+                    {onStartTrkContinuous && (
+                      <button
+                        type="button"
+                        onClick={() => void toggleDistGuide()}
+                        className={`min-h-[38px] sm:min-h-[44px] px-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap shadow-sm ${
+                          distGuideActive
+                            ? 'bg-red-600 hover:bg-red-700 border-red-800 text-white'
+                            : 'bg-sky-600 hover:bg-sky-700 border-sky-800 text-white'
+                        }`}
+                      >
+                        {distGuideActive ? <X className="w-3.5 h-3.5" /> : <Navigation className="w-3.5 h-3.5" />}
+                        <span>{distGuideActive ? '誘導停止' : '距離誘導'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleObserveManualStation}
@@ -2220,7 +2620,7 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                     <button
                       type="button"
                       onClick={handleApplyManualStation}
-                      className="min-h-[38px] sm:min-h-[44px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-extrabold whitespace-nowrap shrink-0"
+                      className="min-h-[38px] sm:min-h-[44px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[11px] font-extrabold whitespace-nowrap shrink-0"
                     >
                       測距せず確定
                     </button>
@@ -2567,7 +2967,7 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                       </div>
                     </div>
                     <div className="text-[10.5px] text-slate-500 text-right">
-                      測距差 {(Math.abs(pendingResult.measSd1 - pendingResult.measSd2) * 1000).toFixed(1)} mm
+                      測距差 {fmtErrMmAndM(Math.abs(pendingResult.measSd1 - pendingResult.measSd2) * 1000)}
                     </div>
                   </div>
                 ) : (
@@ -2635,8 +3035,8 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
                       {pendingResult.withinTol ? '許容範囲内' : '許容差超過'}
                     </span>
                   </div>
-                  <div className="flex justify-between font-mono text-sm text-slate-900">
-                    <span>水平較差: {pendingResult.dHdMm.toFixed(1)} mm</span>
+                  <div className="flex flex-wrap justify-between gap-1 font-mono text-sm text-slate-900">
+                    <span>水平較差: {fmtErrMmAndM(pendingResult.dHdMm)}</span>
                   </div>
                   {pendingResult.elevMode === 'auto_calc' && (
                     <div className="font-mono text-[11px] text-[#92400E] font-bold">
@@ -2688,16 +3088,16 @@ export const StationSetupPanel: React.FC<StationSetupPanelProps> = ({
               <div className="p-4 space-y-3 text-xs">
                 <div className="rounded-lg bg-slate-50 border border-slate-200 divide-y divide-slate-200 max-h-48 overflow-y-auto">
                   {resectionSolution.pointResiduals.map((r) => (
-                    <div key={r.pointName} className="px-3 py-2 flex items-center justify-between font-mono">
+                    <div key={r.pointName} className="px-3 py-2 flex flex-wrap items-center justify-between gap-1 font-mono">
                       <span className="font-bold text-slate-900">{r.pointName}</span>
-                      <span className="text-[11px] text-slate-600 tabular-nums">
-                        ΔX {(r.dX * 1000).toFixed(1)} · ΔY {(r.dY * 1000).toFixed(1)} mm
+                      <span className="text-[10.5px] text-slate-600 tabular-nums">
+                        ΔX {(r.dX * 1000).toFixed(1)}mm ({r.dX.toFixed(3)}m) · ΔY {(r.dY * 1000).toFixed(1)}mm ({r.dY.toFixed(3)}m)
                       </span>
                     </div>
                   ))}
                 </div>
                 <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 font-mono flex justify-between text-slate-800">
-                  <span>平面RMS {(resectionSolution.rmsXY * 1000).toFixed(1)}mm</span>
+                  <span>平面RMS {fmtErrMmAndM(resectionSolution.rmsXY * 1000)}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button

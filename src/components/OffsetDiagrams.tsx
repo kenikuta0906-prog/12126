@@ -117,7 +117,7 @@ export const TwoPtOffsetDiagram: React.FC<TwoPtOffsetDiagramProps> = ({
         <svg
           viewBox="10 10 300 144"
           className={`w-full block bg-[#F8FAFC] ${
-            compact ? 'h-[152px] sm:h-[180px]' : 'h-[178px] sm:h-[192px]'
+            compact ? 'h-[118px] sm:h-[146px]' : 'h-[132px] sm:h-[156px]'
           }`}
         >
           <defs>
@@ -284,7 +284,7 @@ export const TwoPtOffsetDiagram: React.FC<TwoPtOffsetDiagramProps> = ({
       <svg
         viewBox="8 10 304 134"
         className={`w-full block bg-[#FFFEF8] ${
-          compact ? 'h-[146px] sm:h-[174px]' : 'h-[172px] sm:h-[186px]'
+          compact ? 'h-[114px] sm:h-[142px]' : 'h-[128px] sm:h-[152px]'
         }`}
       >
         <defs>
@@ -547,7 +547,7 @@ export const ThreePtOffsetDiagram: React.FC<ThreePtOffsetDiagramProps> = ({
         <svg
           viewBox="12 12 296 144"
           className={`w-full block bg-[#F8FAFC] ${
-            compact ? 'h-[152px] sm:h-[180px]' : 'h-[178px] sm:h-[192px]'
+            compact ? 'h-[118px] sm:h-[146px]' : 'h-[132px] sm:h-[156px]'
           }`}
         >
           <defs>
@@ -682,7 +682,7 @@ export const ThreePtOffsetDiagram: React.FC<ThreePtOffsetDiagramProps> = ({
       <svg
         viewBox="8 10 304 134"
         className={`w-full block bg-[#FFFEF8] ${
-          compact ? 'h-[146px] sm:h-[174px]' : 'h-[172px] sm:h-[186px]'
+          compact ? 'h-[114px] sm:h-[142px]' : 'h-[128px] sm:h-[152px]'
         }`}
       >
         <defs>
@@ -799,7 +799,7 @@ export const SingleOffsetDiagram: React.FC<SingleOffsetDiagramProps> = ({
       <svg
         viewBox="12 4 296 116"
         className={`w-full block bg-[#FFFEF8] ${
-          compact ? 'h-[138px] sm:h-[162px]' : 'h-[154px] sm:h-[170px]'
+          compact ? 'h-[108px] sm:h-[136px]' : 'h-[120px] sm:h-[144px]'
         }`}
       >
         <defs>
@@ -884,7 +884,7 @@ export const SplitObsDiagram: React.FC<SplitObsDiagramProps> = ({
       <svg
         viewBox="16 8 288 114"
         className={`w-full block bg-[#FFFEF8] ${
-          compact ? 'h-[136px] sm:h-[160px]' : 'h-[152px] sm:h-[168px]'
+          compact ? 'h-[106px] sm:h-[132px]' : 'h-[118px] sm:h-[140px]'
         }`}
       >
         <defs>
@@ -997,7 +997,7 @@ export const PoleOffsetDiagram: React.FC<PoleOffsetDiagramProps> = ({
       <svg
         viewBox="14 4 292 104"
         className={`w-full block bg-[#F8FAFC] ${
-          compact ? 'h-[132px] sm:h-[156px]' : 'h-[146px] sm:h-[162px]'
+          compact ? 'h-[104px] sm:h-[128px]' : 'h-[116px] sm:h-[138px]'
         }`}
       >
         <defs>

@@ -2095,12 +2095,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                           ? 'px-5 py-2.5'
                           : isTabletLandscape
                           ? 'px-4 py-2'
-                          : 'px-2.5 py-1'
+                          : 'px-2 py-0.5'
                       }`}
                     >
                       <span
                         className={`font-sans font-extrabold text-slate-700 ${
-                          isTabletRemote ? 'text-sm' : 'text-xs'
+                          isTabletRemote ? 'text-sm' : 'text-[11px]'
                         }`}
                       >
                         HA
@@ -2111,7 +2111,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                             ? 'text-2xl'
                             : isTabletLandscape
                             ? 'text-lg lg:text-2xl'
-                            : 'text-[15px] sm:text-base'
+                            : 'text-[14px] sm:text-base'
                         }`}
                       >
                         {formatDMS(normalizeRad(telemetry.haRad))}
@@ -2123,12 +2123,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                           ? 'px-5 py-2.5'
                           : isTabletLandscape
                           ? 'px-4 py-2'
-                          : 'px-2.5 py-1'
+                          : 'px-2 py-0.5'
                       }`}
                     >
                       <span
                         className={`font-sans font-extrabold text-slate-700 ${
-                          isTabletRemote ? 'text-sm' : 'text-xs'
+                          isTabletRemote ? 'text-sm' : 'text-[11px]'
                         }`}
                       >
                         VA
@@ -2139,7 +2139,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                             ? 'text-2xl'
                             : isTabletLandscape
                             ? 'text-lg lg:text-2xl'
-                            : 'text-[15px] sm:text-base'
+                            : 'text-[14px] sm:text-base'
                         }`}
                       >
                         {formatDMS(normalizeRad(telemetry.vaRad))}
@@ -2159,12 +2159,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                           ? 'px-5 py-2.5'
                           : isTabletLandscape
                           ? 'px-4 py-2'
-                          : 'px-2.5 py-1'
+                          : 'px-2 py-0.5'
                       }`}
                     >
                       <span
                         className={`font-sans font-extrabold text-sky-900 ${
-                          isTabletRemote ? 'text-sm' : 'text-xs'
+                          isTabletRemote ? 'text-sm' : 'text-[11px]'
                         }`}
                       >
                         SD
@@ -2175,7 +2175,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                             ? 'text-2xl'
                             : isTabletLandscape
                             ? 'text-lg lg:text-2xl'
-                            : 'text-base sm:text-[17px]'
+                            : 'text-[14.5px] sm:text-[17px]'
                         }`}
                       >
                         {telemetry.sd > 0 ? `${fmtDist(telemetry.sd)}m` : '---'}
@@ -2187,12 +2187,12 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                           ? 'px-5 py-2.5'
                           : isTabletLandscape
                           ? 'px-4 py-2'
-                          : 'px-2.5 py-1'
+                          : 'px-2 py-0.5'
                       }`}
                     >
                       <span
                         className={`font-sans font-extrabold text-sky-900 ${
-                          isTabletRemote ? 'text-sm' : 'text-xs'
+                          isTabletRemote ? 'text-sm' : 'text-[11px]'
                         }`}
                       >
                         HD
@@ -2203,7 +2203,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                             ? 'text-2xl'
                             : isTabletLandscape
                             ? 'text-lg lg:text-2xl'
-                            : 'text-base sm:text-[17px]'
+                            : 'text-[14.5px] sm:text-[17px]'
                         }`}
                       >
                         {telemetry.hd > 0 ? `${fmtDist(telemetry.hd)}m` : '---'}
@@ -2212,10 +2212,10 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   </div>
                 </div>
                 <div
-                  className={`px-3 flex items-center justify-between gap-2 text-center font-sans font-extrabold leading-snug transition-colors overflow-hidden ${
+                  className={`px-2 flex items-center justify-between gap-1.5 text-center font-sans font-extrabold leading-tight transition-colors overflow-hidden ${
                     isTabletRemote
                       ? 'min-h-[36px] py-1 text-sm'
-                      : 'min-h-[28px] py-0.5 text-xs sm:text-[13px]'
+                      : 'min-h-[22px] py-0.5 text-[11px]'
                   } ${
                     telemetry.lastWarning || telemetry.lastMeasureError
                       ? 'bg-red-100 text-red-900'
@@ -2274,7 +2274,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 ? 'flex-1 min-h-0 w-full max-w-6xl mx-auto px-6 py-3 grid grid-cols-[minmax(300px,1fr)_minmax(280px,46%)] grid-rows-[auto_auto] content-center gap-x-6 gap-y-3 overflow-y-auto overscroll-contain select-none'
                 : isTabletPortrait
                 ? 'flex-1 min-h-0 w-full max-w-3xl mx-auto px-5 py-2.5 flex flex-col items-stretch justify-between gap-3 overflow-y-auto overscroll-contain select-none'
-                : 'flex-1 min-h-0 flex flex-col items-center justify-start px-2.5 py-1 gap-1 overflow-y-auto overscroll-contain select-none'
+                : 'flex-1 min-h-0 w-full flex flex-col items-center justify-between px-2 py-1 gap-1 overflow-hidden select-none'
             }
           >
             {/* Top Controls Group (left-upper column in tablet landscape) */}
@@ -2286,7 +2286,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                   ? 'w-full flex flex-col gap-3 col-start-1 row-start-1 self-end shrink-0 bg-white/80 rounded-2xl border border-amber-200/90 p-3.5 shadow-2xs'
                   : isTabletPortrait
                   ? 'w-full flex flex-col gap-2.5 shrink-0 bg-white/80 rounded-2xl border border-amber-200/90 p-3.5 shadow-2xs'
-                  : 'w-full max-w-sm flex flex-col gap-1 shrink-0'
+                  : 'w-full max-w-sm flex flex-col gap-0.5 shrink-0'
               }
             >
             {/* Live BT / S5 verification status readout */}
@@ -2294,7 +2294,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               className={
                 isTabletRemote
                   ? 'w-full flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0'
-                  : 'w-full h-6 flex flex-nowrap items-center justify-center gap-1 overflow-x-auto text-[9.5px] font-bold shrink-0'
+                  : 'w-full h-5 flex flex-nowrap items-center justify-center gap-1 overflow-x-auto text-[9px] font-bold shrink-0'
               }
             >
               {!TrimbleS5Driver.isAndroidNative() && connectionMode === 'simulator' ? (
@@ -2958,20 +2958,20 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 isTabletLandscape
                   ? 'w-full h-[min(76dvh,580px)] min-h-[320px] flex items-center justify-center touch-none select-none col-start-2 row-start-1 row-span-2'
                   : isTabletPortrait
-                  ? 'flex-1 min-h-[360px] w-full flex items-center justify-center touch-none select-none py-0.5'
-                  : 'flex-1 min-h-[288px] w-full max-w-md flex items-center justify-center touch-none select-none'
+                  ? 'flex-1 min-h-[320px] w-full flex items-center justify-center touch-none select-none py-0.5'
+                  : 'flex-1 min-h-0 w-full max-w-[380px] flex items-center justify-center touch-none select-none overflow-hidden py-0.5'
               }
               onContextMenu={(e) => e.preventDefault()}
             >
             <div
-              className={`relative flex items-center justify-center w-full h-full select-none shrink-0 touch-none ${
-                isTabletRemote ? 'max-w-[600px] max-h-[600px]' : 'max-w-[440px] max-h-[440px]'
+              className={`relative flex items-center justify-center w-full h-full select-none touch-none ${
+                isTabletRemote ? 'max-w-[600px] max-h-[600px] shrink-0' : 'max-w-[380px] max-h-[380px] min-h-0'
               }`}
             >
               {compassStatusMsg ? (
                 <div
                   role="status"
-                  className="pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-sky-700 text-white border border-sky-900 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap max-w-[94%] truncate"
+                  className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-sky-700 text-white border border-sky-900 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap max-w-[94%] truncate"
                 >
                   <Compass className={`w-3 h-3 shrink-0 ${compassSlewing ? 'animate-spin' : ''}`} />
                   <span className="truncate">{compassStatusMsg}</span>
@@ -2979,7 +2979,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               ) : justCaughtPrism ? (
                 <div
                   role="status"
-                  className="pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white border border-emerald-800 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap"
+                  className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white border border-emerald-800 shadow-md flex items-center gap-1 text-[10px] font-black whitespace-nowrap"
                 >
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
                   <span>プリズムをキャッチ！（ロック中）</span>
@@ -2987,7 +2987,7 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
               ) : null}
 
               <div className="w-full h-full min-w-0 min-h-0 [container-type:size] flex items-center justify-center">
-              <div className="relative w-[min(99cqw,99cqh)] h-[min(99cqw,99cqh)] flex items-center justify-center">
+              <div className="relative w-[min(98cqw,98cqh)] h-[min(98cqw,98cqh)] flex items-center justify-center">
                 {/* Corner Arrow-Shaped Step Slew Buttons: 左上=左, 右上=上, 左下=下, 右下=右 */}
                 <button
                   type="button"
@@ -3001,8 +3001,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       : 'cursor-pointer active:scale-95'
                   } ${
                     isTabletRemote
-                      ? '-top-1 -left-2 w-[126px] h-[78px]'
-                      : '-top-1.5 -left-2 w-[88px] h-[56px]'
+                      ? 'top-0 left-0 w-[122px] h-[76px]'
+                      : 'top-0 left-0 w-[82px] h-[52px]'
                   }`}
                 >
                   <svg
@@ -3042,8 +3042,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       : 'cursor-pointer active:scale-95'
                   } ${
                     isTabletRemote
-                      ? '-top-2 -right-1 w-[92px] h-[106px]'
-                      : '-top-2 -right-2 w-[66px] h-[78px]'
+                      ? 'top-0 right-0 w-[90px] h-[102px]'
+                      : 'top-0 right-0 w-[60px] h-[72px]'
                   }`}
                 >
                   <svg
@@ -3083,8 +3083,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       : 'cursor-pointer active:scale-95'
                   } ${
                     isTabletRemote
-                      ? '-bottom-2 -left-1 w-[92px] h-[106px]'
-                      : '-bottom-2 -left-2 w-[66px] h-[78px]'
+                      ? 'bottom-0 left-0 w-[90px] h-[102px]'
+                      : 'bottom-0 left-0 w-[60px] h-[72px]'
                   }`}
                 >
                   <svg
@@ -3124,8 +3124,8 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                       : 'cursor-pointer active:scale-95'
                   } ${
                     isTabletRemote
-                      ? '-bottom-1 -right-2 w-[126px] h-[78px]'
-                      : '-bottom-1.5 -right-2 w-[88px] h-[56px]'
+                      ? 'bottom-0 right-0 w-[122px] h-[76px]'
+                      : 'bottom-0 right-0 w-[82px] h-[52px]'
                   }`}
                 >
                   <svg
@@ -3155,7 +3155,9 @@ export const FieldPocketHardwareBar: React.FC<FieldPocketHardwareBarProps> = ({
                 </button>
               <svg
                 viewBox="0 0 300 300"
-                className="w-[92%] h-[92%] drop-shadow-md touch-none select-none"
+                className={`drop-shadow-md touch-none select-none ${
+                  isTabletRemote ? 'w-[92%] h-[92%]' : 'w-[89%] h-[89%]'
+                }`}
                 onPointerUp={(e) => endWedgeHold(e.pointerId)}
                 onPointerCancel={(e) => endWedgeHold(e.pointerId)}
                 onContextMenu={(e) => e.preventDefault()}

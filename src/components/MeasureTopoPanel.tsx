@@ -3188,15 +3188,17 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
           );
         }
 
+        const showSpecialDiagrams = isMapCollapsedInPlot || specialDrawerSize === 'large';
+
         const heightClass = isMapCollapsedInPlot
           ? 'flex-1 min-h-0'
           : useSplitFlex
           ? specialDrawerSize === 'large'
-            ? 'shrink-0 max-h-[50%]'
-            : 'shrink-0 max-h-[34%]'
+            ? 'shrink-0 max-h-[60%]'
+            : 'shrink-0 max-h-[44%]'
           : specialDrawerSize === 'large'
           ? 'max-h-[68vh] sm:max-h-[72vh]'
-          : 'max-h-[34vh] sm:max-h-[40vh]';
+          : 'max-h-[40vh] sm:max-h-[46vh]';
 
         const specialModeOptions: Array<{
           id: 'measure_only' | 'offset' | 'two_pt_offset' | 'three_pt_offset' | 'split' | 'pole';
@@ -3250,19 +3252,17 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
               isMapCollapsedInPlot
                 ? `bg-[#FEFCE8] border-t-2 border-[#EAB308] px-2 py-1.5 space-y-1.5 text-xs ${heightClass} overflow-y-auto`
                 : useSplitFlex
-                ? `bg-[#FEFCE8] border-t-2 border-[#EAB308] px-2.5 py-2 space-y-2 text-xs ${heightClass} overflow-y-auto`
-                : `absolute bottom-0 left-0 right-0 z-20 bg-[#FEFCE8]/98 border-t-2 border-[#EAB308] px-2.5 py-2 space-y-2 text-xs ${heightClass} overflow-y-auto shadow-xl`
+                ? `bg-[#FEFCE8] border-t-2 border-[#EAB308] px-2 py-1.5 space-y-1.5 text-xs ${heightClass} overflow-y-auto`
+                : `absolute bottom-0 left-0 right-0 z-20 bg-[#FEFCE8]/98 border-t-2 border-[#EAB308] px-2 py-1.5 space-y-1.5 text-xs ${heightClass} overflow-y-auto shadow-xl`
             }
           >
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center justify-between gap-1">
                 <button
                   type="button"
                   onClick={() => setShowSpecialModeList((v) => !v)}
                   aria-expanded={showSpecialModeList}
-                  className={`flex-1 min-w-0 px-2 rounded-xl bg-white hover:bg-amber-50 border border-[#CA8A04] flex items-center justify-between gap-2 text-left ${
-                    isMapCollapsedInPlot ? 'min-h-[34px]' : 'min-h-[38px]'
-                  }`}
+                  className="flex-1 min-w-0 min-h-[34px] px-2 rounded-lg bg-white hover:bg-amber-50 border border-[#CA8A04] flex items-center justify-between gap-1.5 text-left"
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#FACC15] border border-[#CA8A04] text-slate-950 shrink-0">
@@ -3294,15 +3294,20 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                         onClick={() =>
                           setSpecialDrawerSize((prev) => (prev === 'large' ? 'normal' : 'large'))
                         }
-                        aria-label={specialDrawerSize === 'large' ? '標準サイズに戻す' : '図解を拡大表示'}
-                        title={specialDrawerSize === 'large' ? '標準' : '拡大'}
-                        className="min-h-[38px] min-w-[36px] px-1.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-[#92400E] flex items-center justify-center"
+                        aria-label={specialDrawerSize === 'large' ? '図解を閉じてすっきり表示' : '図解を表示'}
+                        title={specialDrawerSize === 'large' ? '閉じる' : '図解'}
+                        className={`min-h-[34px] px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-1 whitespace-nowrap ${
+                          specialDrawerSize === 'large'
+                            ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950'
+                            : 'bg-white hover:bg-amber-50 border-amber-300 text-[#92400E]'
+                        }`}
                       >
                         {specialDrawerSize === 'large' ? (
-                          <Minimize2 className="w-3.5 h-3.5" />
+                          <Minimize2 className="w-3 h-3 shrink-0" />
                         ) : (
-                          <Maximize2 className="w-3.5 h-3.5" />
+                          <Maximize2 className="w-3 h-3 shrink-0" />
                         )}
+                        <span>{specialDrawerSize === 'large' ? '標準' : '図解'}</span>
                       </button>
                       <button
                         type="button"
@@ -3312,19 +3317,16 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                         }}
                         aria-label="特殊観測パネルを最小化して平面図を広く表示"
                         title="最小化"
-                        className="min-h-[38px] px-2 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-[#92400E] flex items-center gap-0.5 whitespace-nowrap"
+                        className="min-h-[34px] px-1.5 rounded-lg bg-white hover:bg-amber-50 border border-amber-300 text-[10.5px] font-extrabold text-[#92400E] flex items-center gap-0.5 whitespace-nowrap"
                       >
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                        <span className="hidden sm:inline">最小化</span>
                       </button>
                     </>
                   )}
                   <button
                     type="button"
                     onClick={handleClearSpecial}
-                    className={`px-2 rounded-xl bg-white hover:bg-red-50 border border-amber-300 text-[10.5px] font-extrabold text-[#92400E] whitespace-nowrap ${
-                      isMapCollapsedInPlot ? 'min-h-[34px]' : 'min-h-[38px]'
-                    }`}
+                    className="min-h-[34px] px-2 rounded-lg bg-white hover:bg-red-50 border border-amber-300 text-[10.5px] font-extrabold text-[#92400E] whitespace-nowrap"
                   >
                     クリア
                   </button>
@@ -3387,67 +3389,65 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
             </div>
 
             {specialTab === 'measure_only' ? (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#92400E]">
-                    記録せずに測定値・座標のみ確認します（点名・観測簿へ未保存）
+                  <span className="text-[10.5px] font-bold text-[#92400E] truncate">
+                    未保存で測距値・座標のみ確認
                   </span>
                   {telemetry.isMeasuring ? (
                     <button
                       type="button"
                       onClick={() => onCancelMeasure?.()}
-                      className="min-h-[38px] px-3 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 border-2 border-red-800 text-white font-extrabold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                      className="min-h-[34px] px-3 rounded-lg bg-red-600 hover:bg-red-700 border border-red-800 text-white font-extrabold text-xs whitespace-nowrap shrink-0 flex items-center gap-1"
                     >
-                      <X className="w-4 h-4 shrink-0" />
+                      <X className="w-3.5 h-3.5 shrink-0" />
                       <span>測距中止</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void handleMeasureOnly()}
-                      className="min-h-[38px] px-3 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] border-2 border-[#CA8A04] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                      className="min-h-[34px] px-3 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] border border-[#CA8A04] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0 flex items-center gap-1"
                     >
-                      <IconMeasureCrosshair className="w-4 h-4 shrink-0" />
-                      <span>測定する（記録なし）</span>
+                      <IconMeasureCrosshair className="w-3.5 h-3.5 shrink-0" />
+                      <span>測定（記録なし）</span>
                     </button>
                   )}
                 </div>
 
                 {measureOnlyResult ? (
-                  <div className="rounded-xl bg-white border border-amber-300 p-2.5 space-y-1.5 font-mono tabular-nums">
-                    <div className="flex items-center justify-between text-[10.5px] font-sans border-b border-amber-100 pb-1">
+                  <div className="rounded-lg bg-white border border-amber-300 p-1.5 space-y-1 font-mono tabular-nums">
+                    <div className="flex items-center justify-between text-[10px] font-sans border-b border-amber-100 pb-0.5">
                       <span className="font-extrabold text-slate-700">
-                        未記録測定結果 · {measureOnlyResult.measuredAt}
-                      </span>
-                      <span className="font-mono font-bold text-[#92400E]">
-                        F{measureOnlyResult.face} ·{' '}
+                        {measureOnlyResult.measuredAt} · F{measureOnlyResult.face} ·{' '}
                         {measureOnlyResult.edmMode === 'DR' ? 'ノンプリ' : measureOnlyResult.edmMode}
                       </span>
+                      <span className="text-[9.5px] font-bold text-[#92400E]">未記録</span>
                     </div>
-                    <div className={`grid ${showElevation ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 text-center`}>
-                      <div className="rounded-lg bg-amber-50/70 border border-amber-200 px-1.5 py-1">
-                        <div className="font-sans text-[10px] font-bold text-slate-500">水平距離 HD</div>
-                        <div className="text-xs font-extrabold text-[#92400E]">
-                          {fmtDist(measureOnlyResult.hd)} m
+                    <div className={`grid ${showElevation ? 'grid-cols-3' : 'grid-cols-2'} gap-1 text-center`}>
+                      <div className="rounded bg-amber-50/70 border border-amber-200 px-1 py-0.5">
+                        <div className="font-sans text-[9px] font-bold text-slate-500">HD</div>
+                        <div className="text-[11.5px] font-extrabold text-[#92400E]">
+                          {fmtDist(measureOnlyResult.hd)}m
                         </div>
                       </div>
-                      <div className="rounded-lg bg-amber-50/70 border border-amber-200 px-1.5 py-1">
-                        <div className="font-sans text-[10px] font-bold text-slate-500">斜距離 SD</div>
-                        <div className="text-xs font-extrabold text-slate-950">
-                          {fmtDist(measureOnlyResult.sd)} m
+                      <div className="rounded bg-amber-50/70 border border-amber-200 px-1 py-0.5">
+                        <div className="font-sans text-[9px] font-bold text-slate-500">SD</div>
+                        <div className="text-[11.5px] font-extrabold text-slate-950">
+                          {fmtDist(measureOnlyResult.sd)}m
                         </div>
                       </div>
                       {showElevation && (
-                        <div className="rounded-lg bg-amber-50/70 border border-amber-200 px-1.5 py-1">
-                          <div className="font-sans text-[10px] font-bold text-slate-500">高低差 VD</div>
-                          <div className="text-xs font-extrabold text-slate-950">
+                        <div className="rounded bg-amber-50/70 border border-amber-200 px-1 py-0.5">
+                          <div className="font-sans text-[9px] font-bold text-slate-500">VD</div>
+                          <div className="text-[11.5px] font-extrabold text-slate-950">
                             {measureOnlyResult.vd >= 0 ? '+' : ''}
-                            {fmtHeight(measureOnlyResult.vd)} m
+                            {fmtHeight(measureOnlyResult.vd)}m
                           </div>
                         </div>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1">
+                    <div className="grid grid-cols-2 gap-1 text-[10.5px] bg-slate-50 rounded border border-slate-200 px-2 py-0.5">
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-sans font-bold text-slate-500">HA</span>
                         <span className="font-extrabold text-slate-900">
@@ -3461,14 +3461,14 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                         </span>
                       </div>
                     </div>
-                    <div className="text-[11px] font-bold text-slate-800 bg-[#FEFCE8] rounded-lg border border-amber-200 px-2.5 py-1 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[10.5px] font-bold text-slate-800 bg-[#FEFCE8] rounded border border-amber-200 px-2 py-0.5 flex flex-wrap items-center justify-between gap-1.5">
                       <span>X {fmtCoord(measureOnlyResult.x)}</span>
                       <span>Y {fmtCoord(measureOnlyResult.y)}</span>
                       {showElevation && <span>Z {fmtHeight(measureOnlyResult.z)}</span>}
                     </div>
                     {measureOnlyResult.twoFaceCheck && (
                       <div
-                        className={`px-2 py-1 rounded text-[10.5px] font-bold border ${
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                           measureOnlyResult.twoFaceCheck.exceeded
                             ? 'bg-red-50 border-red-300 text-red-700'
                             : 'bg-emerald-50 border-emerald-300 text-emerald-700'
@@ -3480,14 +3480,14 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-white border border-amber-200 px-3 py-2.5 text-[11px] text-slate-600 text-center">
-                    「測定する（記録なし）」または下の「測定(記録無)」を押すと測距値と座標を表示します
+                  <div className="rounded-lg bg-white border border-amber-200 px-2.5 py-2 text-[10.5px] text-slate-600 text-center">
+                    「測定（記録なし）」を押すと測距値と座標を表示します
                   </div>
                 )}
               </div>
             ) : specialTab === 'offset' ? (
-              <div className={isMapCollapsedInPlot ? 'space-y-1.5' : 'space-y-2'}>
-                <div className="grid grid-cols-4 gap-1.5">
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1">
                   {(
                     [
                       {id: 'out', label: '奥'},
@@ -3500,9 +3500,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => applyOffsetSelection(item.id, offsetDistStr)}
-                      className={`${
-                        isMapCollapsedInPlot ? 'min-h-[34px]' : 'min-h-[38px]'
-                      } rounded-lg border font-bold text-xs flex items-center justify-center gap-1 ${
+                      className={`min-h-[34px] rounded-lg border font-bold text-xs flex items-center justify-center transition-colors ${
                         offsetDir === item.id
                           ? 'bg-[#FACC15] border-[#CA8A04] text-slate-950 font-extrabold'
                           : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
@@ -3513,7 +3511,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-[11px] text-slate-600 font-bold shrink-0">
+                  <label className="text-[10.5px] font-bold text-slate-700 whitespace-nowrap shrink-0">
                     オフセット距離 (m)
                   </label>
                   <input
@@ -3521,16 +3519,17 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                     inputMode="decimal"
                     value={offsetDistStr}
                     onChange={(e) => applyOffsetSelection(offsetDir, e.target.value)}
-                    className={`flex-1 ${
-                      isMapCollapsedInPlot ? 'h-8' : 'h-9'
-                    } px-2.5 rounded bg-white border border-slate-300 font-mono font-bold text-slate-900 text-right tabular-nums`}
+                    placeholder="0.000"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-white border border-slate-300 font-mono font-bold text-sm text-slate-900 text-right tabular-nums"
                   />
                 </div>
-                <SingleOffsetDiagram
-                  dir={offsetDir}
-                  distVal={parseDecimalInput(offsetDistStr)}
-                  compact={isMapCollapsedInPlot}
-                />
+                {showSpecialDiagrams && (
+                  <SingleOffsetDiagram
+                    dir={offsetDir}
+                    distVal={parseDecimalInput(offsetDistStr)}
+                    compact={isMapCollapsedInPlot}
+                  />
+                )}
                 <div className="rounded-lg bg-white border border-amber-300 px-2 py-1 flex items-center justify-between gap-2">
                   <div className="min-w-0 font-mono text-[10px] text-slate-700 truncate tabular-nums">
                     補正:{' '}
@@ -3553,53 +3552,45 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                 </div>
               </div>
             ) : specialTab === 'two_pt_offset' ? (
-              <div className={isMapCollapsedInPlot ? 'space-y-1.5' : 'space-y-2'}>
+              <div className="space-y-1.5">
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     disabled={telemetry.isMeasuring}
                     onClick={() => handleCaptureTwoPtPoint(1)}
-                    className={`${
-                      isMapCollapsedInPlot ? 'min-h-[36px] px-2 py-0.5' : 'min-h-[44px] px-2.5 py-1'
-                    } rounded-lg border font-bold text-left disabled:opacity-50 ${
+                    className={`min-h-[38px] px-2 py-0.5 rounded-lg border font-bold text-left disabled:opacity-50 ${
                       twoPtA
                         ? 'bg-[#FEF9C3] border-[#CA8A04] text-slate-950'
                         : 'bg-white border-slate-300 text-slate-800 hover:bg-amber-50'
                     }`}
                   >
                     <div className="text-[9.5px] text-[#92400E] font-extrabold leading-tight">
-                      ① 第1点 (P1) {twoPtA ? '✓ 再観測可' : ''}
+                      ① P1 {twoPtA ? '✓' : ''}
                     </div>
                     <div className="font-mono text-[10px] font-bold truncate tabular-nums leading-tight">
-                      {twoPtA
-                        ? `X ${fmtCoord(twoPtA.x)} · Y ${fmtCoord(twoPtA.y)}`
-                        : '「1点目」またはここをタップ'}
+                      {twoPtA ? `SD ${fmtDist(twoPtA.sd)}m` : 'タップで観測'}
                     </div>
                   </button>
                   <button
                     type="button"
                     disabled={telemetry.isMeasuring}
                     onClick={() => handleCaptureTwoPtPoint(2)}
-                    className={`${
-                      isMapCollapsedInPlot ? 'min-h-[36px] px-2 py-0.5' : 'min-h-[44px] px-2.5 py-1'
-                    } rounded-lg border font-bold text-left disabled:opacity-50 ${
+                    className={`min-h-[38px] px-2 py-0.5 rounded-lg border font-bold text-left disabled:opacity-50 ${
                       twoPtB
                         ? 'bg-[#FEF9C3] border-[#CA8A04] text-slate-950'
                         : 'bg-white border-slate-300 text-slate-800 hover:bg-amber-50'
                     }`}
                   >
                     <div className="text-[9.5px] text-[#92400E] font-extrabold leading-tight">
-                      ② 第2点 (P2) {twoPtB ? '✓ 再観測可' : ''}
+                      ② P2 {twoPtB ? '✓' : ''}
                     </div>
                     <div className="font-mono text-[10px] font-bold truncate tabular-nums leading-tight">
-                      {twoPtB
-                        ? `X ${fmtCoord(twoPtB.x)} · Y ${fmtCoord(twoPtB.y)}`
-                        : '「2点目」またはここをタップ'}
+                      {twoPtB ? `SD ${fmtDist(twoPtB.sd)}m` : 'タップで観測'}
                     </div>
                   </button>
                 </div>
 
-                {(twoPtA || twoPtB) && (
+                {showSpecialDiagrams && (twoPtA || twoPtB) && (
                   <div className="rounded-lg bg-white border border-amber-200 px-2 py-1 space-y-0.5 font-mono text-[9.5px] leading-tight tabular-nums">
                     {(
                       [
@@ -3716,17 +3707,19 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                   </div>
                 </div>
 
-                <TwoPtOffsetDiagram
-                  p1={twoPtA}
-                  p2={twoPtB}
-                  originMode={twoPtOriginMode}
-                  heightMode={twoPtHeightMode}
-                  distVal={twoPtLongDist}
-                  sideVal={twoPtLatDist}
-                  spanHd={twoPtSpanHd}
-                  spanSd={twoPtSpanSd}
-                  compact={isMapCollapsedInPlot}
-                />
+                {showSpecialDiagrams && (
+                  <TwoPtOffsetDiagram
+                    p1={twoPtA}
+                    p2={twoPtB}
+                    originMode={twoPtOriginMode}
+                    heightMode={twoPtHeightMode}
+                    distVal={twoPtLongDist}
+                    sideVal={twoPtLatDist}
+                    spanHd={twoPtSpanHd}
+                    spanSd={twoPtSpanSd}
+                    compact={isMapCollapsedInPlot}
+                  />
+                )}
 
                 <div className="rounded-lg bg-white border border-amber-300 px-2 py-1 flex items-center justify-between gap-2">
                   <div className="min-w-0 font-mono text-[10px] text-slate-700 leading-tight tabular-nums">
@@ -3759,8 +3752,8 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                 </div>
               </div>
             ) : specialTab === 'three_pt_offset' ? (
-              <div className={isMapCollapsedInPlot ? 'space-y-1.5' : 'space-y-2'}>
-                <div className="grid grid-cols-3 gap-1.5">
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-3 gap-1">
                   {(
                     [
                       {slot: 1 as const, pt: threePtA, label: '① P1'},
@@ -3773,9 +3766,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                       type="button"
                       disabled={telemetry.isMeasuring}
                       onClick={() => handleCaptureThreePtPoint(slot)}
-                      className={`${
-                        isMapCollapsedInPlot ? 'min-h-[36px] px-1.5 py-0.5' : 'min-h-[44px] px-2 py-1'
-                      } rounded-lg border font-bold text-left disabled:opacity-50 ${
+                      className={`min-h-[38px] px-1.5 py-0.5 rounded-lg border font-bold text-left disabled:opacity-50 ${
                         pt
                           ? 'bg-[#ECFDF5] border-emerald-500 text-slate-950'
                           : 'bg-white border-slate-300 text-slate-800 hover:bg-amber-50'
@@ -3791,7 +3782,7 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                   ))}
                 </div>
 
-                {(threePtA || threePtB || threePtC) && (
+                {showSpecialDiagrams && (threePtA || threePtB || threePtC) && (
                   <div className="rounded-lg bg-white border border-emerald-200 px-2 py-1 space-y-0.5 font-mono text-[9.5px] leading-tight tabular-nums">
                     {(
                       [
@@ -3911,17 +3902,19 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                   </div>
                 </div>
 
-                <ThreePtOffsetDiagram
-                  p1={threePtA}
-                  p2={threePtB}
-                  p3={threePtC}
-                  originMode={threePtOriginMode}
-                  heightMode={threePtHeightMode}
-                  distVal={threePtLongDist}
-                  sideVal={threePtLatDist}
-                  result={threePtResult}
-                  compact={isMapCollapsedInPlot}
-                />
+                {showSpecialDiagrams && (
+                  <ThreePtOffsetDiagram
+                    p1={threePtA}
+                    p2={threePtB}
+                    p3={threePtC}
+                    originMode={threePtOriginMode}
+                    heightMode={threePtHeightMode}
+                    distVal={threePtLongDist}
+                    sideVal={threePtLatDist}
+                    result={threePtResult}
+                    compact={isMapCollapsedInPlot}
+                  />
+                )}
 
                 <div className="rounded-lg bg-white border border-emerald-300 px-2 py-1 flex items-center justify-between gap-2">
                   <div className="min-w-0 font-mono text-[10px] text-slate-700 leading-tight tabular-nums">
@@ -3995,11 +3988,13 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                     />
                   </div>
                 </div>
-                <PoleOffsetDiagram
-                  vertVal={poleVertOffset}
-                  horizVal={poleHorizOffset}
-                  compact={isMapCollapsedInPlot}
-                />
+                {showSpecialDiagrams && (
+                  <PoleOffsetDiagram
+                    vertVal={poleVertOffset}
+                    horizVal={poleHorizOffset}
+                    compact={isMapCollapsedInPlot}
+                  />
+                )}
                 <div className="rounded-lg bg-white border border-amber-300 px-2 py-1 flex items-center justify-between gap-2">
                   <div className="min-w-0 font-mono text-[10px] text-slate-700 truncate tabular-nums">
                     補正: <strong className="text-[#92400E]">縦{poleVertOffset >= 0 ? '+' : ''}{fmtDist(poleVertOffset)} / 横{poleHorizOffset >= 0 ? '+' : ''}{fmtDist(poleHorizOffset)}m</strong>
@@ -4065,12 +4060,14 @@ export const MeasureTopoPanel: React.FC<MeasureTopoPanelProps> = ({
                     </button>
                   )}
                 </div>
-                <SplitObsDiagram
-                  hasDir={Boolean(splitDir)}
-                  hasDist={Boolean(splitDist)}
-                  sd={splitDist?.sd}
-                  compact={isMapCollapsedInPlot}
-                />
+                {showSpecialDiagrams && (
+                  <SplitObsDiagram
+                    hasDir={Boolean(splitDir)}
+                    hasDist={Boolean(splitDist)}
+                    sd={splitDist?.sd}
+                    compact={isMapCollapsedInPlot}
+                  />
+                )}
                 <div className="text-[10px] text-slate-600 flex items-center justify-between gap-2 font-mono tabular-nums">
                   <span className="truncate">
                     合成予定: X {fmtCoord(previewCoord.x)} · Y {fmtCoord(previewCoord.y)}
